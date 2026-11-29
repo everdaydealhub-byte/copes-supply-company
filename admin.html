@@ -1,0 +1,607 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Cope's Supply Company | Owner Dashboard</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #0c1119;
+    color: #f5f8ff;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    text-align: center;
+    padding: 24px;
+    background: #101c2b;
+    border-bottom: 3px solid #1689eb;
+}
+
+header img {
+    width: 110px;
+    border-radius: 12px;
+}
+
+h1 { margin: 12px 0; }
+h2 { color: #1689eb; }
+
+main {
+    max-width: 1100px;
+    margin: auto;
+    padding: 20px;
+}
+
+.panel {
+    background: #192332;
+    padding: 22px;
+    margin-bottom: 20px;
+    border-radius: 12px;
+}
+
+input, textarea {
+    width: 100%;
+    padding: 12px;
+    margin: 6px 0 14px;
+    background: #0c1119;
+    color: white;
+    border: 1px solid #41516a;
+    border-radius: 6px;
+    font-size: 16px;
+}
+
+button {
+    background: #1689eb;
+    color: white;
+    padding: 12px 18px;
+    border: none;
+    border-radius: 6px;
+    font-size: 15px;
+    cursor: pointer;
+    margin: 4px;
+}
+
+button:hover { background: #086abb; }
+button:disabled { opacity: .5; }
+
+.secondary { background: #41516a; }
+
+.product {
+    padding: 18px;
+    border: 1px solid #41516a;
+    border-radius: 8px;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+}
+
+.stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 15px;
+}
+
+.stat {
+    flex: 1;
+    min-width: 140px;
+    background: #0c1119;
+    padding: 20px;
+    border-radius: 8px;
+}
+
+.stat strong {
+    display: block;
+    color: #1689eb;
+    font-size: 28px;
+    margin-top: 8px;
+}
+
+#message {
+    padding: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+[hidden] { display: none !important; }
+
+input[type="checkbox"] {
+    width: auto;
+}
+
+label { display: block; }
+
+</style>
+</head>
+
+<body>
+
+<header>
+    <img src="icon-192.png" alt="Cope's Supply Company">
+    <h1>Cope's Supply Company</h1>
+    <p>Private Owner Dashboard</p>
+</header>
+
+<main>
+
+<div id="message" role="status"></div>
+
+<section id="loginPanel" class="panel">
+    <h2>Owner Login</h2>
+
+    <form id="loginForm">
+        <label>Email
+        <input id="email" type="email"
+        autocomplete="username" required>
+        </label>
+
+        <label>Password
+        <input id="password" type="password"
+        autocomplete="current-password" required>
+        </label>
+
+        <button type="submit">Sign In</button>
+    </form>
+</section>
+
+<section id="dashboard" hidden>
+
+    <div class="panel">
+        <h2>Inventory Overview</h2>
+
+        <div class="stats">
+            <div class="stat">
+                Products
+                <strong id="totalProducts">0</strong>
+            </div>
+
+            <div class="stat">
+                Units in Stock
+                <strong id="totalStock">0</strong>
+            </div>
+
+            <div class="stat">
+                Out of Stock
+                <strong id="outOfStock">0</strong>
+            </div>
+        </div>
+
+        <button id="refreshButton">Refresh Inventory</button>
+        <button id="logoutButton" class="secondary">Logout</button>
+    </div>
+
+    <div class="panel">
+        <h2 id="formTitle">Add New Product</h2>
+
+        <form id="productForm">
+            <label>Part Number / SKU
+            <input id="sku" required>
+            </label>
+
+            <label>Product Name
+            <input id="productName" required>
+            </label>
+
+            <label>Category
+            <input id="category"
+            placeholder="Trowel Blades, Floats, Saw Blades">
+            </label>
+
+            <label>Description
+            <textarea id="description" rows="4"></textarea>
+            </label>
+
+            <label>Selling Price ($)
+            <input id="price" type="number"
+            min="0" step="0.01" required>
+            </label>
+
+            <label>Quantity in Stock
+            <input id="quantity" type="number"
+            min="0" step="1" required>
+            </label>
+
+            <label>Product Picture URL
+            <input id="imageUrl" placeholder="https://...">
+            </label>
+
+            <label>
+            <input id="active" type="checkbox">
+            Visible to Customers
+            </label>
+
+            <button type="submit" id="saveButton">
+                Save Product
+            </button>
+
+            <button type="button" id="clearButton"
+            class="secondary">
+                Clear Form
+            </button>
+        </form>
+    </div>
+
+    <div class="panel">
+        <h2>Current Inventory</h2>
+
+        <input id="search"
+        placeholder="Search products or part numbers">
+
+        <div id="productList"></div>
+    </div>
+
+</section>
+
+</main>
+
+<script>
+
+const db = window.supabase.createClient(
+    "https://qpaygnrzcwtrcbumfhvi.supabase.co",
+    "sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9",
+    {
+        auth: {
+            persistSession: false
+        }
+    }
+);
+
+const OWNER_ID =
+    "a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4";
+
+const el = id => document.getElementById(id);
+
+let products = [];
+let editingId = null;
+let busy = false;
+
+function message(text) {
+    el("message").textContent = text;
+}
+
+function showLogin() {
+    products = [];
+    clearForm();
+    renderProducts();
+    el("dashboard").hidden = true;
+    el("loginPanel").hidden = false;
+}
+
+el("loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+
+    if (busy) return;
+    busy = true;
+
+    message("Signing in...");
+
+    try {
+        const { data, error } =
+            await db.auth.signInWithPassword({
+                email: el("email").value.trim(),
+                password: el("password").value
+            });
+
+        el("password").value = "";
+
+        if (error) throw error;
+
+        if (data.user.id !== OWNER_ID) {
+            await db.auth.signOut();
+            throw new Error("Owner access only.");
+        }
+
+        el("loginPanel").hidden = true;
+        el("dashboard").hidden = false;
+
+        message("Signed in successfully.");
+
+        await loadProducts();
+
+    } catch (error) {
+        showLogin();
+        message(error.message);
+    } finally {
+        busy = false;
+    }
+});
+
+el("logoutButton").onclick = async () => {
+    if (busy) return;
+    const { error } = await db.auth.signOut();
+    showLogin();
+    message(error ? error.message : "Logged out.");
+};
+
+async function loadProducts() {
+    const { data, error } = await db
+        .from("products")
+        .select("*")
+        .order("name");
+
+    if (error) {
+        message(error.message);
+        return;
+    }
+
+    products = data || [];
+    renderProducts();
+}
+
+function clearForm() {
+    editingId = null;
+    el("productForm").reset();
+    el("price").value = 0;
+    el("quantity").value = 0;
+    el("formTitle").textContent = "Add New Product";
+}
+
+el("clearButton").onclick = clearForm;
+el("refreshButton").onclick = () => {
+    if (!busy) loadProducts();
+};
+
+el("productForm").addEventListener("submit", async e => {
+    e.preventDefault();
+
+    if (busy) return;
+
+    const product = {
+        sku: el("sku").value.trim(),
+        name: el("productName").value.trim(),
+        category: el("category").value.trim(),
+        description: el("description").value.trim(),
+        price: Number(el("price").value),
+        stock_quantity: Number(el("quantity").value),
+        image_url: el("imageUrl").value.trim(),
+        active: el("active").checked
+    };
+
+    if (!product.sku || !product.name) {
+        message("Enter a part number and product name.");
+        return;
+    }
+
+    busy = true;
+    el("saveButton").disabled = true;
+
+    try {
+        let result;
+
+        if (editingId) {
+            result = await db.from("products")
+                .update(product)
+                .eq("id", editingId)
+                .select()
+                .single();
+        } else {
+            result = await db.from("products")
+                .insert(product)
+                .select()
+                .single();
+        }
+
+        if (result.error) throw result.error;
+
+        message("Product saved successfully.");
+        clearForm();
+        await loadProducts();
+
+    } catch (error) {
+        message(error.message);
+    } finally {
+        busy = false;
+        el("saveButton").disabled = false;
+    }
+});
+
+function editProduct(p) {
+    editingId = p.id;
+
+    el("sku").value = p.sku;
+    el("productName").value = p.name;
+    el("category").value = p.category || "";
+    el("description").value = p.description || "";
+    el("price").value = p.price;
+    el("quantity").value = p.stock_quantity;
+    el("imageUrl").value = p.image_url || "";
+    el("active").checked = p.active;
+
+    el("formTitle").textContent = "Edit Product";
+    el("productForm").scrollIntoView({
+        behavior: "smooth"
+    });
+}
+
+async function changeStock(p, amount) {
+    if (busy) return;
+
+    const newStock = p.stock_quantity + amount;
+
+    if (newStock < 0) return;
+
+    busy = true;
+
+    try {
+        const { data, error } = await db
+            .from("products")
+            .update({ stock_quantity: newStock })
+            .eq("id", p.id)
+            .eq("stock_quantity", p.stock_quantity)
+            .select();
+
+        if (error) throw error;
+
+        if (!data.length) {
+            message("Stock changed elsewhere. Inventory refreshed.");
+        } else {
+            message("Inventory updated.");
+        }
+
+        await loadProducts();
+
+    } catch (error) {
+        message(error.message);
+    } finally {
+        busy = false;
+    }
+}
+
+function addButton(parent, text, action) {
+    const button = document.createElement("button");
+    button.textContent = text;
+    button.onclick = action;
+    parent.appendChild(button);
+}
+
+function renderProducts() {
+
+    el("totalProducts").textContent = products.length;
+
+    el("totalStock").textContent = products.reduce(
+        (sum, p) => sum + p.stock_quantity, 0
+    );
+
+    el("outOfStock").textContent = products.filter(
+        p => p.stock_quantity === 0
+    ).length;
+
+    const list = el("productList");
+    list.replaceChildren();
+
+    const search = el("search").value.toLowerCase();
+
+    const filtered = products.filter(p =>
+        (p.name + " " + p.sku + " " + (p.category || ""))
+        .toLowerCase().includes(search)
+    );
+
+    if (!filtered.length) {
+        list.textContent = "No products found.";
+        return;
+    }
+
+    filtered.forEach(p => {
+
+        const card = document.createElement("div");
+        card.className = "product";
+
+        const title = document.createElement("h3");
+        title.textContent = p.name;
+        card.appendChild(title);
+
+        const details = document.createElement("p");
+
+        details.textContent =
+            "SKU: " + p.sku +
+            " | Price: $" + Number(p.price).toFixed(2) +
+            " | In Stock: " + p.stock_quantity +
+            " | " + (p.active ? "Active" : "Hidden");
+
+        card.appendChild(details);
+
+        addButton(card, "-1 Sold", () => changeStock(p, -1));
+        addButton(card, "+1 Stock", () => changeStock(p, 1));
+        addButton(card, "+10 Stock", () => changeStock(p, 10));
+        addButton(card, "Edit Product", () => editProduct(p));
+
+        list.appendChild(card);
+    });
+}
+
+el("search").addEventListener("input", renderProducts);
+
+
+clearForm();
+
+const resetButton = document.createElement("button");
+resetButton.type = "button";
+resetButton.textContent = "Forgot Password";
+resetButton.className = "secondary";
+
+el("loginForm").appendChild(resetButton);
+
+resetButton.onclick = async () => {
+    const email = el("email").value.trim();
+
+    if (!email) {
+        message("Enter your email address first.");
+        return;
+    }
+
+    const { error } = await db.auth.resetPasswordForEmail(
+        email,
+        {
+            redirectTo: "https://shopcopessupply.com/admin.html"
+        }
+    );
+
+    message(error
+        ? error.message
+        : "Check your email for the password reset link.");
+};
+
+db.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY") {
+
+        el("loginPanel").hidden = true;
+        el("dashboard").hidden = true;
+
+        const panel = document.createElement("div");
+        panel.className = "panel";
+
+        panel.innerHTML = `
+            <h2>Reset Owner Password</h2>
+            <label>New Password</label>
+            <input id="newPassword" type="password"
+                minlength="12" autocomplete="new-password">
+            <label>Confirm Password</label>
+            <input id="confirmPassword" type="password"
+                autocomplete="new-password">
+            <button id="updatePassword">Save New Password</button>
+        `;
+
+        document.querySelector("main").appendChild(panel);
+
+        el("updatePassword").onclick = async () => {
+            const password = el("newPassword").value;
+
+            if (password.length < 12) {
+                message("Use at least 12 characters.");
+                return;
+            }
+
+            if (password !== el("confirmPassword").value) {
+                message("Passwords do not match.");
+                return;
+            }
+
+            const { error } = await db.auth.updateUser({
+                password: password
+            });
+
+            if (error) {
+                message(error.message);
+                return;
+            }
+
+            await db.auth.signOut();
+            panel.remove();
+            showLogin();
+            message("Password updated. Sign in with your new password.");
+        };
+    }
+});
+
+</script>
+
+</body>
+</html>
+
+
