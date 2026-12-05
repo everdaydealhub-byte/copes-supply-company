@@ -242,6 +242,7 @@ label { display: block; }
         <div id="productList"></div>
     </div>
 
+<div class="panel"><h2>Bulk Quote Requests</h2><button type="button" id="refreshQuotes">Refresh Requests</button><div id="quoteList"></div></div>
 </section>
 
 </main>
@@ -297,6 +298,7 @@ function message(text) {
 
 function showLogin() {
     products = [];
+    el("quoteList").replaceChildren();
     clearForm();
     renderProducts();
     el("dashboard").hidden = true;
@@ -333,6 +335,7 @@ el("loginForm").addEventListener("submit", async e => {
         message("Signed in successfully.");
 
         await loadProducts();
+        await loadQuotes();
 
     } catch (error) {
         showLogin();
@@ -553,6 +556,22 @@ function renderProducts() {
     });
 }
 
+async function loadQuotes(){
+ const root=el("quoteList");root.textContent="Loading requests…";
+ const {data,error}=await db.from("quote_requests").select("*").order("created_at",{ascending:false}).limit(100);
+ root.replaceChildren();
+ if(error){root.textContent="Could not load requests: "+error.message;return;}
+ if(!data.length){root.textContent="No quote requests yet.";return;}
+ for(const q of data){
+ const card=document.createElement("div");card.className="product";
+ const h=document.createElement("h3");h.textContent=q.quantity+" joint protectors — "+q.customer_name;card.append(h);
+ for(const line of [new Date(q.created_at).toLocaleString()+" | "+q.status,"Company: "+(q.company||"—"),"Email: "+q.email,"Phone: "+(q.phone||"—"),"ZIP: "+q.zip,"Comments: "+(q.comments||"—")]){const p=document.createElement("p");p.textContent=line;card.append(p);}
+ const reply=document.createElement("a");reply.textContent="Reply by email";reply.style.color="#83c8ff";reply.href="mailto:"+encodeURIComponent(q.email)+"?subject="+encodeURIComponent("Cope's Supply bulk quote");card.append(reply);
+ for(const status of ["reviewed","closed"]){const b=document.createElement("button");b.type="button";b.textContent="Mark "+status;b.disabled=q.status===status;b.onclick=async()=>{b.disabled=true;const {error}=await db.from("quote_requests").update({status}).eq("id",q.id);if(error){message(error.message);b.disabled=false;}else await loadQuotes();};card.append(b);}
+ root.append(card);
+ }
+}
+el("refreshQuotes").onclick=loadQuotes;
 el("search").addEventListener("input", renderProducts);
 
 
