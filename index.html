@@ -211,20 +211,17 @@ footer {
 <section id="joint-protectors">
 <h2>Concrete Joint Protectors</h2>
 <p class="subtitle">Made for concrete crews. Designed to help protect fresh saw-cut joint edges.</p>
-<div class="grid">
-<article class="product"><div class="product-info"><h3>50-Pack Joint Protectors</h3><p>Corrugated plastic joint protectors, approximately ½ × 2 inches. For concrete saw-cut joint protection.</p><p class="cart-price">$7.99</p><p><label for="qty-50">Number of packs</label> <input class="cart-input" id="qty-50" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></p><button class="button cart-button" type="button" data-add="50">Add to Cart</button></div></article>
-<article class="product"><div class="product-info"><h3>100-Pack Joint Protectors</h3><p>Corrugated plastic joint protectors, approximately ½ × 2 inches. For concrete saw-cut joint protection.</p><p class="cart-price">$12.99</p><p><label for="qty-100">Number of packs</label> <input class="cart-input" id="qty-100" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></p><button class="button cart-button" type="button" data-add="100">Add to Cart</button></div></article>
-<article class="product"><div class="product-info"><h3>150-Pack Joint Protectors</h3><p>Corrugated plastic joint protectors, approximately ½ × 2 inches. For concrete saw-cut joint protection.</p><p class="cart-price">$17.99</p><p><label for="qty-150">Number of packs</label> <input class="cart-input" id="qty-150" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></p><button class="button cart-button" type="button" data-add="150">Add to Cart</button></div></article>
-</div>
+<div id="joint-catalog" class="grid"></div>
+<p id="joint-status" class="cart-notice" role="status">Loading inventory…</p>
 <div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Contact us for quantity pricing and shipping quotes. Include your desired quantity and delivery ZIP code.</p><a class="button" href="mailto:everdaydealhub@gmail.com?subject=Joint%20protector%20bulk%20quote&amp;body=Quantity%3A%20%0ADelivery%20ZIP%20code%3A%20">Request Bulk Quote</a></div>
-<p class="cart-notice">Product photos will be added. Online checkout is currently being prepared; adding items to your cart does not place or reserve an order.</p>
 </section>
 <section id="chop-saw-blades">
 <h2>Chop Saw Blades</h2>
-<p class="subtitle">Cutting accessories for jobsite use.</p>
-<div class="grid" style="max-width:420px;margin:auto">
-<article class="product"><img src="https://files.stripe.com/links/MDB8YWNjdF8xVWJrNDRDNVkzQjRvVTBKfGZsX2xpdmVfMGVhTEpVMGt5N1ZvUWozbldjVVhCeWFj00sqqrBPH7" alt="Diablo 9-inch chop saw blade" loading="lazy" style="display:block;width:100%;height:250px;object-fit:contain;background:#fff"><div class="product-info"><h3>Diablo 9-inch Chop Saw Blade</h3><p>9&quot; diameter × 3/32&quot; thickness × 7/8&quot; arbor. Verify tool compatibility before use.</p><p class="cart-price">$9.99</p><p><label for="qty-diablo">Quantity</label> <input class="cart-input" id="qty-diablo" type="number" min="1" max="25" step="1" value="1" inputmode="numeric"></p><button class="button cart-button" type="button" data-add="diablo">Add to Cart</button></div></article>
-</div>
+<div id="blade-catalog" class="grid"></div>
+<p id="blade-status" class="cart-notice" role="status">Loading inventory…</p>
+</section>
+<section id="other-products" hidden>
+<h2>Other Products</h2><div id="other-catalog" class="grid"></div>
 </section>
 <section id="cart">
 <h2>Your Shopping Cart</h2>
@@ -318,7 +315,7 @@ footer {
   </p>
 
   <div id="inventory-status" role="status" class="subtitle">Online ordering is not open yet.</div>
-  <div id="live-products" class="grid" hidden></div>
+  
   <div class="grid" id="preview-products">
 
     <div class="product">
@@ -329,7 +326,7 @@ footer {
           Combination blades for popular
           ride-on and walk-behind power trowels.
         </p>
-        <p class="coming">Coming Soon</p>
+        <p class="coming">See current listings as they become available</p>
       </div>
     </div>
 
@@ -441,76 +438,80 @@ footer {
 </footer>
 
 <script>
-(async function () {
-  const grid = document.getElementById("live-products");
-  const status = document.getElementById("inventory-status");
-  try {
-    const url = new URL("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/products");
-    url.searchParams.set("select","sku,name,category,description,price,stock_quantity,image_url");
-    url.searchParams.set("active","eq.true");
-    url.searchParams.set("order","name.asc");
-    const response = await fetch(url, {headers: {apikey: "sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"}});
-    if (!response.ok) throw new Error("Catalog unavailable");
-    const products = await response.json();
-    if (!Array.isArray(products) || !products.length) return;
-    for (const p of products) {
-      const card = document.createElement("article"); card.className = "product";
-      const info = document.createElement("div"); info.className = "product-info";
-      if (p.image_url) {
-        try {
-          const src = new URL(p.image_url, location.href);
-          if (src.protocol === "https:") {
-            const img = document.createElement("img"); img.src = src.href; img.alt = p.name || "Product"; img.loading = "lazy"; img.style.cssText = "width:100%;height:165px;object-fit:contain;background:#22354d"; img.onerror = () => img.remove(); card.append(img);
-          }
-        } catch {}
-      }
-      const name = document.createElement("h3"); name.textContent = p.name || "Product"; info.append(name);
-      const desc = document.createElement("p"); desc.textContent = p.description || ""; info.append(desc);
-      const price = document.createElement("p"); if (p.price !== null && Number.isFinite(Number(p.price)) && Number(p.price)>0) price.textContent = "$" + Number(p.price).toFixed(2); info.append(price);
-      const stock = document.createElement("p"); stock.className = "coming"; stock.textContent = Number(p.stock_quantity)>0 ? "In stock — ordering opens soon" : "Out of stock — ordering closed"; info.append(stock);
-      card.append(info); grid.append(card);
-    }
-    grid.hidden = false; document.getElementById("preview-products").hidden = true;
-    status.textContent = "Inventory preview — online ordering is not open yet.";
-  } catch { status.textContent = "Online ordering is not open yet. Product previews are shown below."; }
-})();
-</script>
-<script>
-(function(){
+(async function(){
 "use strict";
-const catalog=Object.freeze({50:{price:799,grams:28},100:{price:1299,grams:49},150:{price:1799,grams:69},diablo:{price:999,name:"Diablo 9-inch Chop Saw Blade",max:25}});
-const storageKey="copes-cart-v1";
-const money=n=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n/100);
 const el=id=>document.getElementById(id);
-const maxQty=k=>catalog[k]?.max||100;
-const validQty=(n,k)=>Number.isInteger(n)&&n>=1&&n<=maxQty(k);
-const itemName=k=>catalog[k].name||k+"-Pack Joint Protectors";
-let cart={};
-try { const saved=JSON.parse(localStorage.getItem(storageKey)||"{}"); for(const k of Object.keys(catalog)){if(validQty(saved?.[k],k))cart[k]=saved[k];} }catch{}
-function save(){try{localStorage.setItem(storageKey,JSON.stringify(cart));}catch{}}
+const money=n=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n/100);
+const storageKey="copes-cart-v2";
+const catalog=new Map();
+let cart=new Map();
+let saved={};
+try{saved=JSON.parse(localStorage.getItem(storageKey)||"{}")||{};}catch{}
+function save(){try{localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(cart)));}catch{}}
+function safeImage(value){
+ if(typeof value!=="string")return "";
+ if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)&&value.length<=350000)return value;
+ try{const u=new URL(value);if(u.protocol==="https:")return u.href;}catch{}
+ return "";
+}
+function validQty(q,p){return Number.isSafeInteger(q)&&q>=1&&q<=p.stock;}
+function node(tag,content,cls){const e=document.createElement(tag);if(content!==undefined)e.textContent=content;if(cls)e.className=cls;return e;}
 function render(){
- const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,packs=0,blades=0;
- for(const k of Object.keys(catalog)){
-  const q=cart[k];if(!validQty(q,k))continue;
-  subtotal+=catalog[k].price*q;if(k==="diablo")blades+=q;else pieces+=Number(k)*q;packs+=q;
-  const row=document.createElement("div");row.className="cart-row";
-  const label=document.createElement("strong");label.textContent=itemName(k);
-  const input=document.createElement("input");input.type="number";input.min="1";input.max=String(maxQty(k));input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label","Quantity of "+itemName(k));
-  input.addEventListener("change",()=>{const n=Number(input.value);if(!validQty(n,k)){input.value=q;el("cart-message").textContent="Enter a whole number from 1 to "+maxQty(k)+".";return;}cart[k]=n;save();render();});
-  const total=document.createElement("span");total.textContent=money(catalog[k].price*q);
-  const remove=document.createElement("button");remove.type="button";remove.className="cart-remove";remove.textContent="Remove";remove.setAttribute("aria-label","Remove "+itemName(k));remove.onclick=()=>{delete cart[k];save();render();};
-  row.append(label,input,total,remove);root.append(row);
+ const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,blades=0,units=0,bulk=false;
+ for(const [sku,q] of cart){
+  const p=catalog.get(sku);if(!p||!validQty(q,p)||p.quote)continue;
+  subtotal+=p.price*q;pieces+=p.pieces*q;blades+=p.blade?q:0;units+=q;
+  const row=node("div",undefined,"cart-row");const label=node("strong",p.name);
+  const input=node("input");input.type="number";input.min="1";input.max=String(p.stock);input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label","Quantity of "+p.name);
+  input.onchange=()=>{const n=Number(input.value);if(!validQty(n,p)){input.value=q;el("cart-message").textContent="Enter a whole number between 1 and "+p.stock+".";return;}cart.set(sku,n);save();render();};
+  const total=node("span",money(p.price*q));const remove=node("button","Remove","cart-remove");remove.type="button";remove.setAttribute("aria-label","Remove "+p.name);remove.onclick=()=>{cart.delete(sku);save();render();};row.append(label,input,total,remove);root.append(row);
  }
- if(!packs){const p=document.createElement("p");p.textContent="Your cart is empty.";root.append(p);}
- el("cart-count").textContent=packs;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-subtotal").textContent=money(subtotal);el("cart-blades").textContent=blades;
- el("cart-message").textContent=pieces>=500?"Ordering 500 or more? Request a bulk quote for possible quantity savings. Cart prices do not include bulk discounts.":"Shipping and tax are not included in the subtotal.";
+ if(!units)root.append(node("p","Your cart is empty."));
+ el("cart-count").textContent=units;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-blades").textContent=blades;el("cart-subtotal").textContent=money(subtotal);
+ el("cart-message").textContent=pieces>=500?"Ordering 500 or more? Contact us for a bulk quote. Cart prices do not include bulk discounts.":"Shipping and tax are not included in the subtotal.";
 }
-for(const button of document.querySelectorAll("[data-add]")){
- button.addEventListener("click",()=>{const k=button.dataset.add;const input=el("qty-"+k);const q=Number(input.value);if(!validQty(q,k)){input.reportValidity();return;}
- if((cart[k]||0)+q>maxQty(k)){el("cart-message").textContent="Maximum quantity for this item is "+maxQty(k)+". Contact us for larger orders.";location.hash="cart";return;}
- cart[k]=(cart[k]||0)+q;save();render();location.hash="cart";});
+function showProduct(p){
+ const root=el(p.group);const card=node("article",undefined,"product");
+ const src=safeImage(p.image);if(src){const img=node("img");img.src=src;img.alt=p.name;img.loading="lazy";img.style.cssText="display:block;width:100%;height:250px;object-fit:contain;background:white";img.onerror=()=>img.remove();card.append(img);}
+ const info=node("div",undefined,"product-info");info.append(node("h3",p.name),node("p",p.description));
+ if(p.quote){const a=node("a","Request Bulk Quote","button");a.href="mailto:everdaydealhub@gmail.com?subject="+encodeURIComponent("Bulk quote: "+p.name);info.append(a);}
+ else{
+ info.append(node("p",money(p.price),"cart-price"),node("p",p.stock>0?"In stock: "+p.stock:"Out of stock","coming"));
+ const label=node("label","Quantity ");const input=node("input");input.type="number";input.min="1";input.max=String(p.stock);input.step="1";input.value="1";input.className="cart-input";input.disabled=!p.stock;label.append(input);info.append(label);
+ const btn=node("button","Add to Cart","button cart-button");btn.type="button";btn.disabled=!p.stock;
+ btn.onclick=()=>{const q=Number(input.value);if(!validQty(q,p)){input.reportValidity();return;}if(!validQty((cart.get(p.sku)||0)+q,p)){el("cart-message").textContent="Only "+p.stock+" available for this item.";location.hash="cart";return;}cart.set(p.sku,(cart.get(p.sku)||0)+q);save();render();location.hash="cart";};info.append(btn);
+ }
+ card.append(info);root.append(card);
 }
-render();
+try{
+ const url=new URL("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/products");
+ url.searchParams.set("select","sku,name,category,description,price,stock_quantity,image_url");
+ url.searchParams.set("active","eq.true");url.searchParams.set("order","name.asc");
+ const res=await fetch(url,{headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},cache:"no-store"});
+ if(!res.ok)throw Error("Inventory unavailable");const rows=await res.json();if(!Array.isArray(rows))throw Error("Invalid inventory");
+ for(const r of rows){
+  const sku=String(r.sku||"").trim(),name=String(r.name||"").trim(),description=String(r.description||""),combined=[sku,name,r.category,description].join(" ").toLowerCase();
+  const price=Math.round(Number(r.price)*100),stock=Number(r.stock_quantity);
+  if(!sku||!name||!Number.isSafeInteger(price)||price<=0||!Number.isSafeInteger(stock)||stock<0)continue;
+  const joint=/joint.?protect/.test(combined)||/^jp[-_ ]/.test(sku.toLowerCase());
+  const blade=/chop.?saw|diablo|cut.?off wheel/.test(combined);
+  const pack=(name+" "+sku).match(/\b(50|100|150)\s*[- ]?\s*pack\b/i)||sku.match(/^jp[-_ ]?(50|100|150)$/i);
+  const quote=joint&&(!pack||/bulk|minimum purchase/.test(combined));
+  const p={sku,name,description,price,stock,image:r.image_url,group:joint?"joint-catalog":blade?"blade-catalog":"other-catalog",pieces:joint&&pack?Number(pack[1]):0,blade,quote};
+  catalog.set(sku,p);showProduct(p);
+  if(!quote&&validQty(saved[sku],p))cart.set(sku,saved[sku]);
+ }
+ el("joint-status").textContent=el("joint-catalog").children.length?"Online checkout is being prepared.":"Joint protector listings are coming soon.";
+ el("blade-status").textContent=el("blade-catalog").children.length?"Online checkout is being prepared.":"Chop saw blade listings are coming soon.";
+ el("other-products").hidden=!el("other-catalog").children.length;
+ el("inventory-status").textContent="Product categories — online checkout is not open yet.";
+ save();render();
+}catch{
+ el("joint-status").textContent="Inventory is temporarily unavailable. Please check back.";
+ el("blade-status").textContent="Inventory is temporarily unavailable. Please check back.";
+ el("inventory-status").textContent="Inventory is temporarily unavailable.";
+ render();
+}
 })();
 </script>
 </body>
