@@ -214,7 +214,7 @@ footer {
 <p class="subtitle">Made for concrete crews. Designed to help protect fresh saw-cut joint edges.</p>
 <div id="joint-catalog" class="grid"></div>
 <p id="joint-status" class="cart-notice" role="status">Loading inventory…</p>
-<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Request a bulk quote directly here.</p><a class="button" href="#bulk-quote">Request Bulk Quote</a></div>
+<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Automatic bulk pricing: 500–999 protectors at $0.10 each; 1,000 or more at $0.09 each. Combine packs in your cart to qualify. For special requests, use the custom quote form.</p><a class="button" href="#bulk-quote">Request Bulk Quote</a></div>
 </section>
 <section id="chop-saw-blades">
 <h2>Chop Saw Blades</h2>
@@ -230,6 +230,7 @@ footer {
 <div class="cart-panel">
 <div id="cart-items"></div>
 <div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span>Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
+<p id="bulk-savings" role="status" class="cart-notice"></p>
 <p id="cart-message" role="status" class="cart-notice"></p>
 <button type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
 <p class="cart-notice">Secure checkout is being configured. Your cart is saved on this browser when local storage is available. No payment is collected.</p>
@@ -458,19 +459,20 @@ function safeImage(value){
 }
 function validQty(q,p){return Number.isSafeInteger(q)&&q>=1&&q<=p.stock;}
 function node(tag,content,cls){const e=document.createElement(tag);if(content!==undefined)e.textContent=content;if(cls)e.className=cls;return e;}
+function bulkRate(pieces){return pieces>=1000?9:pieces>=500?10:0;}
 function render(){
- const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,blades=0,units=0,bulk=false;
+ const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,blades=0,units=0,jointSubtotal=0;
  for(const [sku,q] of cart){
   const p=catalog.get(sku);if(!p||!validQty(q,p)||p.quote)continue;
-  subtotal+=p.price*q;pieces+=p.pieces*q;blades+=p.blade?q:0;units+=q;
+  subtotal+=p.price*q;if(p.pieces)jointSubtotal+=p.price*q;pieces+=p.pieces*q;blades+=p.blade?q:0;units+=q;
   const row=node("div",undefined,"cart-row");const label=node("strong",p.name);
   const input=node("input");input.type="number";input.min="1";input.max=String(p.stock);input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label","Quantity of "+p.name);
   input.onchange=()=>{const n=Number(input.value);if(!validQty(n,p)){input.value=q;el("cart-message").textContent="Enter a whole number between 1 and "+p.stock+".";return;}cart.set(sku,n);save();render();};
   const total=node("span",money(p.price*q));const remove=node("button","Remove","cart-remove");remove.type="button";remove.setAttribute("aria-label","Remove "+p.name);remove.onclick=()=>{cart.delete(sku);save();render();};row.append(label,input,total,remove);root.append(row);
  }
  if(!units)root.append(node("p","Your cart is empty."));
- el("cart-count").textContent=units;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-blades").textContent=blades;el("cart-subtotal").textContent=money(subtotal);
- el("cart-message").textContent=pieces>=500?"Ordering 500 or more? Contact us for a bulk quote. Cart prices do not include bulk discounts.":"Shipping and tax are not included in the subtotal.";
+ el("cart-count").textContent=units;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-blades").textContent=blades;const rate=bulkRate(pieces);const savings=rate?Math.max(0,jointSubtotal-pieces*rate):0;el("cart-subtotal").textContent=money(subtotal-savings);el("bulk-savings").textContent=rate?"Automatic bulk price: "+money(rate)+" per protector. Savings: "+money(savings):"";
+ el("cart-message").textContent=pieces>=500?"Bulk pricing applied automatically to your joint protectors. Request a custom quote for special orders.":"Shipping and tax are not included in the subtotal.";
 }
 function showProduct(p){
  const root=el(p.group);const card=node("article",undefined,"product");
@@ -498,8 +500,8 @@ try{
   const joint=/joint.?protect/.test(combined)||/^jp[-_ ]/.test(sku.toLowerCase());
   const blade=/chop.?saw|diablo|cut.?off wheel/.test(combined);
   const pack=(name+" "+sku).match(/\b(50|100|150)\s*[- ]?\s*pack\b/i)||sku.match(/^jp[-_ ]?(50|100|150)$/i);
-  const quote=joint&&(!pack||/bulk|minimum purchase/.test(combined));
-  const p={sku,name,description,price,stock,image:r.image_url,group:joint?"joint-catalog":blade?"blade-catalog":"other-catalog",pieces:joint&&pack?Number(pack[1]):0,blade,quote};
+  const bulkPack=joint&&(/^jp-500$/i.test(sku)?500:/minimum purchase of 1000/i.test(name)?1000:0);const quote=joint&&!pack&&!bulkPack;
+  const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?"Bulk packs. Automatic pricing applies across all joint protectors in your cart.":description,price:bulkPack?bulkPack*(bulkPack===1000?9:10):price,stock,image:r.image_url,group:joint?"joint-catalog":blade?"blade-catalog":"other-catalog",pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
   catalog.set(sku,p);showProduct(p);
   if(!quote&&validQty(saved[sku],p))cart.set(sku,saved[sku]);
  }
