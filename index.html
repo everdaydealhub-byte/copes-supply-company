@@ -447,6 +447,7 @@ const el=id=>document.getElementById(id);
 const money=n=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n/100);
 const storageKey="copes-cart-v2";
 const catalog=new Map();
+let sharedStock=0;
 let cart=new Map();
 let saved={};
 try{saved=JSON.parse(localStorage.getItem(storageKey)||"{}")||{};}catch{}
@@ -458,6 +459,7 @@ function safeImage(value){
  return "";
 }
 function validQty(q,p){return Number.isSafeInteger(q)&&q>=1&&q<=p.stock;}
+function fitsShared(sku,q,p){if(!p.pieces)return true;let total=q*p.pieces;for(const [k,n] of cart){if(k!==sku)total+=n*(catalog.get(k)?.pieces||0);}return total<=sharedStock;}
 function node(tag,content,cls){const e=document.createElement(tag);if(content!==undefined)e.textContent=content;if(cls)e.className=cls;return e;}
 function bulkRate(pieces){return pieces>=1000?9:pieces>=500?10:0;}
 function render(){
@@ -467,7 +469,7 @@ function render(){
   subtotal+=p.price*q;if(p.pieces)jointSubtotal+=p.price*q;pieces+=p.pieces*q;blades+=p.blade?q:0;units+=q;
   const row=node("div",undefined,"cart-row");const label=node("strong",p.name);
   const input=node("input");input.type="number";input.min="1";input.max=String(p.stock);input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label","Quantity of "+p.name);
-  input.onchange=()=>{const n=Number(input.value);if(!validQty(n,p)){input.value=q;el("cart-message").textContent="Enter a whole number between 1 and "+p.stock+".";return;}cart.set(sku,n);save();render();};
+  input.onchange=()=>{const n=Number(input.value);if(!validQty(n,p)||!fitsShared(sku,n,p)){input.value=q;el("cart-message").textContent="Quantity exceeds available stock or is invalid.";return;}cart.set(sku,n);save();render();};
   const total=node("span",money(p.price*q));const remove=node("button","Remove","cart-remove");remove.type="button";remove.setAttribute("aria-label","Remove "+p.name);remove.onclick=()=>{cart.delete(sku);save();render();};row.append(label,input,total,remove);root.append(row);
  }
  if(!units)root.append(node("p","Your cart is empty."));
@@ -483,7 +485,7 @@ function showProduct(p){
  info.append(node("p",money(p.price),"cart-price"),node("p",p.stock>0?"In stock: "+p.stock:"Out of stock","coming"));
  const label=node("label","Quantity ");const input=node("input");input.type="number";input.min="1";input.max=String(p.stock);input.step="1";input.value="1";input.className="cart-input";input.disabled=!p.stock;label.append(input);info.append(label);
  const btn=node("button","Add to Cart","button cart-button");btn.type="button";btn.disabled=!p.stock;
- btn.onclick=()=>{const q=Number(input.value);if(!validQty(q,p)){input.reportValidity();return;}if(!validQty((cart.get(p.sku)||0)+q,p)){el("cart-message").textContent="Only "+p.stock+" available for this item.";location.hash="cart";return;}cart.set(p.sku,(cart.get(p.sku)||0)+q);save();render();location.hash="cart";};info.append(btn);
+ btn.onclick=()=>{const q=Number(input.value);if(!validQty(q,p)){input.reportValidity();return;}if(!validQty((cart.get(p.sku)||0)+q,p)||!fitsShared(p.sku,(cart.get(p.sku)||0)+q,p)){el("cart-message").textContent="Not enough stock for the combined cart quantity.";location.hash="cart";return;}cart.set(p.sku,(cart.get(p.sku)||0)+q);save();render();location.hash="cart";};info.append(btn);
  }
  card.append(info);root.append(card);
 }
@@ -493,6 +495,7 @@ try{
  url.searchParams.set("active","eq.true");url.searchParams.set("order","name.asc");
  const res=await fetch(url,{headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},cache:"no-store"});
  if(!res.ok)throw Error("Inventory unavailable");const rows=await res.json();if(!Array.isArray(rows))throw Error("Invalid inventory");
+ const sharedResponse=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/shared_inventory?sku=eq.joint-protectors&select=stock_quantity",{headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},cache:"no-store"});if(sharedResponse.ok){const data=await sharedResponse.json();const n=data[0]?.stock_quantity;if(Number.isSafeInteger(n)&&n>=0)sharedStock=n;}
  for(const r of rows){
   const sku=String(r.sku||"").trim(),name=String(r.name||"").trim(),description=String(r.description||""),combined=[sku,name,r.category,description].join(" ").toLowerCase();
   const price=Math.round(Number(r.price)*100),stock=Number(r.stock_quantity);
@@ -502,8 +505,9 @@ try{
   const pack=(name+" "+sku).match(/\b(50|100|150)\s*[- ]?\s*pack\b/i)||sku.match(/^jp[-_ ]?(50|100|150)$/i);
   const bulkPack=joint&&(/^jp-500$/i.test(sku)?500:/minimum purchase of 1000/i.test(name)?1000:0);const quote=joint&&!pack&&!bulkPack;
   const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?"Bulk packs. Automatic pricing applies across all joint protectors in your cart.":description,price:bulkPack?bulkPack*(bulkPack===1000?9:10):price,stock,image:r.image_url,group:joint?"joint-catalog":blade?"blade-catalog":"other-catalog",pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
+  if(p.pieces)p.stock=Math.floor(sharedStock/p.pieces);
   catalog.set(sku,p);showProduct(p);
-  if(!quote&&validQty(saved[sku],p))cart.set(sku,saved[sku]);
+  if(!quote&&validQty(saved[sku],p)&&fitsShared(sku,saved[sku],p))cart.set(sku,saved[sku]);
  }
  el("joint-status").textContent=el("joint-catalog").children.length?"Online checkout is being prepared.":"Joint protector listings are coming soon.";
  el("blade-status").textContent=el("blade-catalog").children.length?"Online checkout is being prepared.":"Chop saw blade listings are coming soon.";
