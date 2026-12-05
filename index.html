@@ -20,6 +20,7 @@
   --text: #f5f8ff;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
@@ -162,6 +163,7 @@ footer {
   <a href="#categories">Shop</a>
   <a href="#featured">Featured Products</a>
   <a href="#about">About Us</a>
+  <a href="#support">Customer Support</a>
 </nav>
 
 <div class="hero" id="home">
@@ -270,7 +272,9 @@ footer {
     for the upcoming store launch.
   </p>
 
-  <div class="grid">
+  <div id="inventory-status" role="status" class="subtitle">Online ordering is not open yet.</div>
+  <div id="live-products" class="grid" hidden></div>
+  <div class="grid" id="preview-products">
 
     <div class="product">
       <div class="product-image">⚙️</div>
@@ -363,7 +367,17 @@ footer {
   </div>
 </section>
 
+<section id="support">
+<h2>Customer Support & Store Information</h2>
+<div class="about" style="text-align:left">
+<h3>Contact Us</h3><p>We are based in Tennessee, USA. Our customer service contact details will be published before online ordering opens.</p>
+<h3 id="shipping">Shipping & Delivery</h3><p>Online shipping options, charges and delivery estimates are being prepared. Orders cannot currently be placed on this website.</p>
+<h3 id="returns">Returns & Refunds</h3><p>Our online return and refund policy will be published before checkout is enabled.</p>
+<h3 id="privacy">Privacy</h3><p>This storefront currently provides product information and does not accept payment or collect customer order details. Our hosting and inventory service providers may process technical information needed to deliver the site. A complete customer privacy policy will be published before online orders open.</p>
+<h3 id="terms">Terms of Sale</h3><p>Product listings are previews, not offers to complete an online purchase. Prices and availability may change before launch. Final sales terms will be published before checkout opens.</p>
+</div></section>
 <footer>
+<p><a href="#support" style="color:#83c8ff">Contact</a> · <a href="#shipping" style="color:#83c8ff">Shipping</a> · <a href="#returns" style="color:#83c8ff">Returns</a> · <a href="#privacy" style="color:#83c8ff">Privacy</a> · <a href="#terms" style="color:#83c8ff">Terms</a></p>
   <strong>COPE'S SUPPLY COMPANY</strong>
   <p>Concrete Tools & Equipment Supplies</p>
   <p>Quality Products. Honest Prices.</p>
@@ -371,5 +385,40 @@ footer {
   <p>&copy; 2026 Cope's Supply Company.</p>
 </footer>
 
+<script>
+(async function () {
+  const grid = document.getElementById("live-products");
+  const status = document.getElementById("inventory-status");
+  try {
+    const url = new URL("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/products");
+    url.searchParams.set("select","sku,name,category,description,price,stock_quantity,image_url");
+    url.searchParams.set("active","eq.true");
+    url.searchParams.set("order","name.asc");
+    const response = await fetch(url, {headers: {apikey: "sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"}});
+    if (!response.ok) throw new Error("Catalog unavailable");
+    const products = await response.json();
+    if (!Array.isArray(products) || !products.length) return;
+    for (const p of products) {
+      const card = document.createElement("article"); card.className = "product";
+      const info = document.createElement("div"); info.className = "product-info";
+      if (p.image_url) {
+        try {
+          const src = new URL(p.image_url, location.href);
+          if (src.protocol === "https:") {
+            const img = document.createElement("img"); img.src = src.href; img.alt = p.name || "Product"; img.loading = "lazy"; img.style.cssText = "width:100%;height:165px;object-fit:contain;background:#22354d"; img.onerror = () => img.remove(); card.append(img);
+          }
+        } catch {}
+      }
+      const name = document.createElement("h3"); name.textContent = p.name || "Product"; info.append(name);
+      const desc = document.createElement("p"); desc.textContent = p.description || ""; info.append(desc);
+      const price = document.createElement("p"); if (p.price !== null && Number.isFinite(Number(p.price)) && Number(p.price)>0) price.textContent = "$" + Number(p.price).toFixed(2); info.append(price);
+      const stock = document.createElement("p"); stock.className = "coming"; stock.textContent = Number(p.stock_quantity)>0 ? "In stock — ordering opens soon" : "Out of stock — ordering closed"; info.append(stock);
+      card.append(info); grid.append(card);
+    }
+    grid.hidden = false; document.getElementById("preview-products").hidden = true;
+    status.textContent = "Inventory preview — online ordering is not open yet.";
+  } catch { status.textContent = "Online ordering is not open yet. Product previews are shown below."; }
+})();
+</script>
 </body>
 </html>
