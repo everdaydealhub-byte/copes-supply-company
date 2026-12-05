@@ -210,6 +210,12 @@ label { display: block; }
             <label>Product Picture URL
             <input id="imageUrl" placeholder="https://...">
             </label>
+            <label for="imageFile">Upload Picture from Phone or Computer</label>
+            <input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp">
+            <p style="color:#b9c8d9;font-size:14px">Choose a JPG, PNG or WebP. The photo will be resized and saved when you click Save Product.</p>
+            <img id="imagePreview" alt="Product picture preview" hidden style="display:block;width:100%;max-width:280px;max-height:280px;object-fit:contain;background:white;border-radius:8px;margin-bottom:12px">
+            <button type="button" id="removePicture" class="secondary">Remove Picture</button>
+
 
             <label>
             <input id="active" type="checkbox">
@@ -260,6 +266,30 @@ const el = id => document.getElementById(id);
 let products = [];
 let editingId = null;
 let busy = false;
+let imageBusy = false;
+let imageVersion = 0;
+function safeImage(value) {
+    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 350000) return value;
+    try { const u = new URL(value); if (u.protocol === "https:") return u.href; } catch {}
+    return "";
+}
+function previewImage() { const img=el("imagePreview"); const src=safeImage(el("imageUrl").value.trim()); img.hidden=!src; if(src)img.src=src; else img.removeAttribute("src"); }
+el("imageUrl").addEventListener("input",()=>{imageVersion++;previewImage();});
+el("imageFile").addEventListener("change",async()=>{
+    const file=el("imageFile").files[0]; if(!file)return;
+    if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>20000000){message("Choose a JPG, PNG or WebP smaller than 20 MB.");el("imageFile").value="";return;}
+    const version=++imageVersion;imageBusy=true;el("saveButton").disabled=true;
+    const url=URL.createObjectURL(file);
+    try {
+        const img=new Image();img.src=url;await img.decode();
+        let size=900,data="";
+        for(let i=0;i<6;i++){const canvas=document.createElement("canvas");const scale=Math.min(1,size/Math.max(img.naturalWidth,img.naturalHeight));canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);data=canvas.toDataURL("image/jpeg",0.82);if(data.length<=350000)break;size=Math.round(size*.75);}
+        if(!safeImage(data))throw Error("Picture is too large after resizing.");
+        if(version===imageVersion){el("imageUrl").value=data;previewImage();message("Picture ready. Click Save Product to save it.");}
+    }catch(error){message("Unable to prepare picture: "+error.message);}
+    finally{URL.revokeObjectURL(url);imageBusy=false;el("saveButton").disabled=busy;el("imageFile").value="";}
+});
+el("removePicture").onclick=()=>{imageVersion++;el("imageUrl").value="";el("imageFile").value="";previewImage();};
 
 function message(text) {
     el("message").textContent = text;
@@ -336,7 +366,9 @@ async function loadProducts() {
 
 function clearForm() {
     editingId = null;
+    imageVersion++;
     el("productForm").reset();
+    previewImage();
     el("price").value = 0;
     el("quantity").value = 0;
     el("formTitle").textContent = "Add New Product";
@@ -350,7 +382,9 @@ el("refreshButton").onclick = () => {
 el("productForm").addEventListener("submit", async e => {
     e.preventDefault();
 
-    if (busy) return;
+    if (busy || imageBusy) return;
+    const picture=el("imageUrl").value.trim();
+    if(picture&&!safeImage(picture)){message("Choose a supported picture or enter a valid HTTPS image URL.");return;}
 
     const product = {
         sku: el("sku").value.trim(),
@@ -402,6 +436,8 @@ el("productForm").addEventListener("submit", async e => {
 });
 
 function editProduct(p) {
+    imageVersion++;
+    el("imageFile").value="";
     editingId = p.id;
 
     el("sku").value = p.sku;
@@ -411,6 +447,7 @@ function editProduct(p) {
     el("price").value = p.price;
     el("quantity").value = p.stock_quantity;
     el("imageUrl").value = p.image_url || "";
+    previewImage();
     el("active").checked = p.active;
 
     el("formTitle").textContent = "Edit Product";
@@ -495,6 +532,7 @@ function renderProducts() {
         const title = document.createElement("h3");
         title.textContent = p.name;
         card.appendChild(title);
+        const src=safeImage(p.image_url||"");if(src){const thumb=document.createElement("img");thumb.src=src;thumb.alt=p.name;thumb.loading="lazy";thumb.style.cssText="width:100px;height:100px;object-fit:contain;background:white;border-radius:6px";card.appendChild(thumb);}
 
         const details = document.createElement("p");
 
