@@ -154,13 +154,27 @@ footer {
   text-align: center;
   color: #aebfd2;
 }
+
+.shop-link { color:#83c8ff; }
+.cart-price { font-size:1.65rem; font-weight:bold; color:#fff !important; }
+.cart-panel { background:#162334; border:1px solid #2b405a; border-radius:14px; padding:clamp(16px,3vw,30px); }
+.cart-button { border:0; cursor:pointer; font:inherit; font-weight:bold; min-height:44px; }
+.cart-button:disabled { background:#344356; color:#c4cfdb; cursor:not-allowed; }
+.cart-input { background:#0c1119;color:#fff;border:1px solid #52708e;border-radius:6px;padding:10px;width:90px;font:inherit;min-height:44px; }
+.cart-row { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:14px 0; border-bottom:1px solid #34485f; }
+.cart-row strong { flex:1; min-width:140px; }
+.cart-remove { color:#a9d6ff;background:none;border:0;text-decoration:underline;cursor:pointer;padding:10px;font:inherit; }
+.cart-totals { display:grid; grid-template-columns:1fr auto; gap:12px; margin:22px 0; }
+.cart-notice { color:#b9c8d9;line-height:1.6; }
+
 </style>
 </head>
 <body>
 
 <nav>
   <a href="#home">Home</a>
-  <a href="#categories">Shop</a>
+  <a href="#joint-protectors">Shop</a>
+  <a href="#cart">Cart (<span id="cart-count">0</span>)</a>
   <a href="#featured">Featured Products</a>
   <a href="#about">About Us</a>
   <a href="#support">Customer Support</a>
@@ -188,10 +202,33 @@ footer {
   and equipment replacement parts.
 </p>
 
-<a href="#categories" class="button">
+<a href="#joint-protectors" class="button">
   Explore Our Products
 </a>
 </div>
+
+<section id="joint-protectors">
+<h2>Concrete Joint Protectors</h2>
+<p class="subtitle">Made for concrete crews. Designed to help protect fresh saw-cut joint edges.</p>
+<div class="grid">
+<article class="product"><div class="product-info"><h3>50-Pack Joint Protectors</h3><p>Corrugated plastic joint protectors, approximately ½ × 2 inches. For concrete saw-cut joint protection.</p><p class="cart-price">$7.99</p><p><label for="qty-50">Number of packs</label> <input class="cart-input" id="qty-50" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></p><button class="button cart-button" type="button" data-add="50">Add to Cart</button></div></article>
+<article class="product"><div class="product-info"><h3>100-Pack Joint Protectors</h3><p>Corrugated plastic joint protectors, approximately ½ × 2 inches. For concrete saw-cut joint protection.</p><p class="cart-price">$12.99</p><p><label for="qty-100">Number of packs</label> <input class="cart-input" id="qty-100" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></p><button class="button cart-button" type="button" data-add="100">Add to Cart</button></div></article>
+<article class="product"><div class="product-info"><h3>150-Pack Joint Protectors</h3><p>Corrugated plastic joint protectors, approximately ½ × 2 inches. For concrete saw-cut joint protection.</p><p class="cart-price">$17.99</p><p><label for="qty-150">Number of packs</label> <input class="cart-input" id="qty-150" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></p><button class="button cart-button" type="button" data-add="150">Add to Cart</button></div></article>
+</div>
+<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Contact us for quantity pricing and shipping quotes. Include your desired quantity and delivery ZIP code.</p><a class="button" href="mailto:everdaydealhub@gmail.com?subject=Joint%20protector%20bulk%20quote&amp;body=Quantity%3A%20%0ADelivery%20ZIP%20code%3A%20">Request Bulk Quote</a></div>
+<p class="cart-notice">Product photos will be added. Online checkout is currently being prepared; adding items to your cart does not place or reserve an order.</p>
+</section>
+<section id="cart">
+<h2>Your Shopping Cart</h2>
+<div class="cart-panel">
+<div id="cart-items"></div>
+<div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span>Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
+<p id="cart-message" role="status" class="cart-notice"></p>
+<button type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
+<p class="cart-notice">Secure checkout is being configured. Your cart is saved on this browser when local storage is available. No payment is collected.</p>
+<a class="shop-link" href="#joint-protectors">Continue shopping</a>
+</div>
+</section>
 
 <section id="categories">
   <h2>Shop by Category</h2>
@@ -234,7 +271,7 @@ footer {
 
     <div class="card">
       <div class="emoji">🧱</div>
-      <h3>Joint Protectors</h3>
+      <h3><a class="shop-link" href="#joint-protectors">Joint Protectors</a></h3>
       <p>
         Concrete saw-cut joint protectors
         designed to help protect fresh
@@ -320,7 +357,7 @@ footer {
           Joint protection products for
           concrete finishing professionals.
         </p>
-        <p class="coming">Online Sales Coming Soon</p>
+        <p><a class="shop-link" href="#joint-protectors">View packs and pricing</a></p>
       </div>
     </div>
 
@@ -428,6 +465,42 @@ footer {
     grid.hidden = false; document.getElementById("preview-products").hidden = true;
     status.textContent = "Inventory preview — online ordering is not open yet.";
   } catch { status.textContent = "Online ordering is not open yet. Product previews are shown below."; }
+})();
+</script>
+<script>
+(function(){
+"use strict";
+const catalog=Object.freeze({50:{price:799,grams:28},100:{price:1299,grams:49},150:{price:1799,grams:69}});
+const storageKey="copes-cart-v1";
+const money=n=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n/100);
+const el=id=>document.getElementById(id);
+const validQty=n=>Number.isInteger(n)&&n>=1&&n<=100;
+let cart={};
+try { const saved=JSON.parse(localStorage.getItem(storageKey)||"{}"); for(const k of Object.keys(catalog)){if(validQty(saved?.[k]))cart[k]=saved[k];} }catch{}
+function save(){try{localStorage.setItem(storageKey,JSON.stringify(cart));}catch{}}
+function render(){
+ const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,packs=0;
+ for(const k of Object.keys(catalog)){
+  const q=cart[k];if(!validQty(q))continue;
+  subtotal+=catalog[k].price*q;pieces+=Number(k)*q;packs+=q;
+  const row=document.createElement("div");row.className="cart-row";
+  const label=document.createElement("strong");label.textContent=k+"-Pack Joint Protectors";
+  const input=document.createElement("input");input.type="number";input.min="1";input.max="100";input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label","Quantity of "+k+"-packs");
+  input.addEventListener("change",()=>{const n=Number(input.value);if(!validQty(n)){input.value=q;el("cart-message").textContent="Enter a whole number from 1 to 100.";return;}cart[k]=n;save();render();});
+  const total=document.createElement("span");total.textContent=money(catalog[k].price*q);
+  const remove=document.createElement("button");remove.type="button";remove.className="cart-remove";remove.textContent="Remove";remove.setAttribute("aria-label","Remove "+k+"-pack");remove.onclick=()=>{delete cart[k];save();render();};
+  row.append(label,input,total,remove);root.append(row);
+ }
+ if(!packs){const p=document.createElement("p");p.textContent="Your cart is empty.";root.append(p);}
+ el("cart-count").textContent=packs;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-subtotal").textContent=money(subtotal);
+ el("cart-message").textContent=pieces>=500?"Ordering 500 or more? Request a bulk quote for possible quantity savings. Cart prices do not include bulk discounts.":"Shipping and tax are not included in the subtotal.";
+}
+for(const button of document.querySelectorAll("[data-add]")){
+ button.addEventListener("click",()=>{const k=button.dataset.add;const input=el("qty-"+k);const q=Number(input.value);if(!validQty(q)){input.reportValidity();return;}
+ if((cart[k]||0)+q>100){el("cart-message").textContent="Please request a bulk quote for more than 100 packs of one size.";location.hash="cart";return;}
+ cart[k]=(cart[k]||0)+q;save();render();location.hash="cart";});
+}
+render();
 })();
 </script>
 </body>
