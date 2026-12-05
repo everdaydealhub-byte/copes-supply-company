@@ -167,6 +167,7 @@ footer {
 .cart-totals { display:grid; grid-template-columns:1fr auto; gap:12px; margin:22px 0; }
 .cart-notice { color:#b9c8d9;line-height:1.6; }
 
+.quote-field{display:block;width:100%;margin-top:8px;padding:12px;background:#0c1119;color:white;border:1px solid #52708e;border-radius:6px;font:inherit} #bulk-quote .cart-panel{max-width:720px;margin:auto}
 </style>
 </head>
 <body>
@@ -213,7 +214,7 @@ footer {
 <p class="subtitle">Made for concrete crews. Designed to help protect fresh saw-cut joint edges.</p>
 <div id="joint-catalog" class="grid"></div>
 <p id="joint-status" class="cart-notice" role="status">Loading inventory…</p>
-<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Contact us for quantity pricing and shipping quotes. Include your desired quantity and delivery ZIP code.</p><a class="button" href="mailto:everdaydealhub@gmail.com?subject=Joint%20protector%20bulk%20quote&amp;body=Quantity%3A%20%0ADelivery%20ZIP%20code%3A%20">Request Bulk Quote</a></div>
+<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Request a bulk quote directly here.</p><a class="button" href="#bulk-quote">Request Bulk Quote</a></div>
 </section>
 <section id="chop-saw-blades">
 <h2>Chop Saw Blades</h2>
@@ -223,6 +224,7 @@ footer {
 <section id="other-products" hidden>
 <h2>Other Products</h2><div id="other-catalog" class="grid"></div>
 </section>
+<section id="bulk-quote"><h2>Request a Bulk Quote</h2><div class="cart-panel"><form id="quote-form" style="display:grid;gap:14px"><label>Customer name<input class="quote-field" name="customer_name" required maxlength="100" autocomplete="name"></label><label>Company name (optional)<input class="quote-field" name="company" maxlength="150" autocomplete="organization"></label><label>Email address<input class="quote-field" name="email" type="email" required maxlength="254" autocomplete="email"></label><label>Phone (optional)<input class="quote-field" name="phone" type="tel" maxlength="40" autocomplete="tel"></label><label>Number of joint protectors<input class="quote-field" name="quantity" type="number" min="500" max="1000000" step="1" value="500" required></label><label>Shipping ZIP code<input class="quote-field" name="zip" required pattern="[0-9]{5}(-[0-9]{4})?" maxlength="10" autocomplete="postal-code"></label><label>Additional comments (optional)<textarea class="quote-field" name="comments" rows="4" maxlength="2000"></textarea></label><div hidden aria-hidden="true"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div><p class="cart-notice">We use these details to respond to your quote request. See our <a class="shop-link" href="#privacy">privacy policy</a>. No payment is required.</p><button class="button cart-button" type="submit" id="quote-submit">Submit Quote Request</button><p id="quote-status" role="status" aria-live="polite"></p></form></div></section>
 <section id="cart">
 <h2>Your Shopping Cart</h2>
 <div class="cart-panel">
@@ -474,7 +476,7 @@ function showProduct(p){
  const root=el(p.group);const card=node("article",undefined,"product");
  const src=safeImage(p.image);if(src){const img=node("img");img.src=src;img.alt=p.name;img.loading="lazy";img.style.cssText="display:block;width:100%;height:250px;object-fit:contain;background:white";img.onerror=()=>img.remove();card.append(img);}
  const info=node("div",undefined,"product-info");info.append(node("h3",p.name),node("p",p.description));
- if(p.quote){const a=node("a","Request Bulk Quote","button");a.href="mailto:everdaydealhub@gmail.com?subject="+encodeURIComponent("Bulk quote: "+p.name);info.append(a);}
+ if(p.quote){const a=node("a","Request Bulk Quote","button");a.href="#bulk-quote";info.append(a);}
  else{
  info.append(node("p",money(p.price),"cart-price"),node("p",p.stock>0?"In stock: "+p.stock:"Out of stock","coming"));
  const label=node("label","Quantity ");const input=node("input");input.type="number";input.min="1";input.max=String(p.stock);input.step="1";input.value="1";input.className="cart-input";input.disabled=!p.stock;label.append(input);info.append(label);
@@ -514,5 +516,7 @@ try{
 }
 })();
 </script>
-</body>
+<script>
+(function(){const form=document.getElementById("quote-form"),status=document.getElementById("quote-status"),button=document.getElementById("quote-submit");form.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;const d=new FormData(form);if(d.get("website"))return;const q={customer_name:String(d.get("customer_name")).trim(),company:String(d.get("company")).trim(),email:String(d.get("email")).trim(),phone:String(d.get("phone")).trim(),quantity:Number(d.get("quantity")),zip:String(d.get("zip")).trim(),comments:String(d.get("comments")).trim()};button.disabled=true;status.textContent="Submitting request…";try{const res=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/quote_requests",{method:"POST",headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json",Prefer:"return=minimal"},body:JSON.stringify(q)});if(!res.ok)throw Error("Submission failed");form.reset();status.textContent="Thank you! Your quote request has been received. We will contact you using the email you provided.";}catch{status.textContent="Your request was not confirmed. Please try again or contact everdaydealhub@gmail.com.";}finally{button.disabled=false;}});})();
+</script></body>
 </html>
