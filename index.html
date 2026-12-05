@@ -174,6 +174,7 @@ footer {
 <nav>
   <a href="#home">Home</a>
   <a href="#joint-protectors">Shop</a>
+  <a href="#chop-saw-blades">Chop Saw Blades</a>
   <a href="#cart">Cart (<span id="cart-count">0</span>)</a>
   <a href="#featured">Featured Products</a>
   <a href="#about">About Us</a>
@@ -218,11 +219,18 @@ footer {
 <div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Contact us for quantity pricing and shipping quotes. Include your desired quantity and delivery ZIP code.</p><a class="button" href="mailto:everdaydealhub@gmail.com?subject=Joint%20protector%20bulk%20quote&amp;body=Quantity%3A%20%0ADelivery%20ZIP%20code%3A%20">Request Bulk Quote</a></div>
 <p class="cart-notice">Product photos will be added. Online checkout is currently being prepared; adding items to your cart does not place or reserve an order.</p>
 </section>
+<section id="chop-saw-blades">
+<h2>Chop Saw Blades</h2>
+<p class="subtitle">Cutting accessories for jobsite use.</p>
+<div class="grid" style="max-width:420px;margin:auto">
+<article class="product"><img src="https://files.stripe.com/links/MDB8YWNjdF8xVWJrNDRDNVkzQjRvVTBKfGZsX2xpdmVfMGVhTEpVMGt5N1ZvUWozbldjVVhCeWFj00sqqrBPH7" alt="Diablo 9-inch chop saw blade" loading="lazy" style="display:block;width:100%;height:250px;object-fit:contain;background:#fff"><div class="product-info"><h3>Diablo 9-inch Chop Saw Blade</h3><p>9&quot; diameter × 3/32&quot; thickness × 7/8&quot; arbor. Verify tool compatibility before use.</p><p class="cart-price">$9.99</p><p><label for="qty-diablo">Quantity</label> <input class="cart-input" id="qty-diablo" type="number" min="1" max="25" step="1" value="1" inputmode="numeric"></p><button class="button cart-button" type="button" data-add="diablo">Add to Cart</button></div></article>
+</div>
+</section>
 <section id="cart">
 <h2>Your Shopping Cart</h2>
 <div class="cart-panel">
 <div id="cart-items"></div>
-<div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span>Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
+<div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span>Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
 <p id="cart-message" role="status" class="cart-notice"></p>
 <button type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
 <p class="cart-notice">Secure checkout is being configured. Your cart is saved on this browser when local storage is available. No payment is collected.</p>
@@ -470,34 +478,36 @@ footer {
 <script>
 (function(){
 "use strict";
-const catalog=Object.freeze({50:{price:799,grams:28},100:{price:1299,grams:49},150:{price:1799,grams:69}});
+const catalog=Object.freeze({50:{price:799,grams:28},100:{price:1299,grams:49},150:{price:1799,grams:69},diablo:{price:999,name:"Diablo 9-inch Chop Saw Blade",max:25}});
 const storageKey="copes-cart-v1";
 const money=n=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n/100);
 const el=id=>document.getElementById(id);
-const validQty=n=>Number.isInteger(n)&&n>=1&&n<=100;
+const maxQty=k=>catalog[k]?.max||100;
+const validQty=(n,k)=>Number.isInteger(n)&&n>=1&&n<=maxQty(k);
+const itemName=k=>catalog[k].name||k+"-Pack Joint Protectors";
 let cart={};
-try { const saved=JSON.parse(localStorage.getItem(storageKey)||"{}"); for(const k of Object.keys(catalog)){if(validQty(saved?.[k]))cart[k]=saved[k];} }catch{}
+try { const saved=JSON.parse(localStorage.getItem(storageKey)||"{}"); for(const k of Object.keys(catalog)){if(validQty(saved?.[k],k))cart[k]=saved[k];} }catch{}
 function save(){try{localStorage.setItem(storageKey,JSON.stringify(cart));}catch{}}
 function render(){
- const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,packs=0;
+ const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,packs=0,blades=0;
  for(const k of Object.keys(catalog)){
-  const q=cart[k];if(!validQty(q))continue;
-  subtotal+=catalog[k].price*q;pieces+=Number(k)*q;packs+=q;
+  const q=cart[k];if(!validQty(q,k))continue;
+  subtotal+=catalog[k].price*q;if(k==="diablo")blades+=q;else pieces+=Number(k)*q;packs+=q;
   const row=document.createElement("div");row.className="cart-row";
-  const label=document.createElement("strong");label.textContent=k+"-Pack Joint Protectors";
-  const input=document.createElement("input");input.type="number";input.min="1";input.max="100";input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label","Quantity of "+k+"-packs");
-  input.addEventListener("change",()=>{const n=Number(input.value);if(!validQty(n)){input.value=q;el("cart-message").textContent="Enter a whole number from 1 to 100.";return;}cart[k]=n;save();render();});
+  const label=document.createElement("strong");label.textContent=itemName(k);
+  const input=document.createElement("input");input.type="number";input.min="1";input.max=String(maxQty(k));input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label","Quantity of "+itemName(k));
+  input.addEventListener("change",()=>{const n=Number(input.value);if(!validQty(n,k)){input.value=q;el("cart-message").textContent="Enter a whole number from 1 to "+maxQty(k)+".";return;}cart[k]=n;save();render();});
   const total=document.createElement("span");total.textContent=money(catalog[k].price*q);
-  const remove=document.createElement("button");remove.type="button";remove.className="cart-remove";remove.textContent="Remove";remove.setAttribute("aria-label","Remove "+k+"-pack");remove.onclick=()=>{delete cart[k];save();render();};
+  const remove=document.createElement("button");remove.type="button";remove.className="cart-remove";remove.textContent="Remove";remove.setAttribute("aria-label","Remove "+itemName(k));remove.onclick=()=>{delete cart[k];save();render();};
   row.append(label,input,total,remove);root.append(row);
  }
  if(!packs){const p=document.createElement("p");p.textContent="Your cart is empty.";root.append(p);}
- el("cart-count").textContent=packs;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-subtotal").textContent=money(subtotal);
+ el("cart-count").textContent=packs;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-subtotal").textContent=money(subtotal);el("cart-blades").textContent=blades;
  el("cart-message").textContent=pieces>=500?"Ordering 500 or more? Request a bulk quote for possible quantity savings. Cart prices do not include bulk discounts.":"Shipping and tax are not included in the subtotal.";
 }
 for(const button of document.querySelectorAll("[data-add]")){
- button.addEventListener("click",()=>{const k=button.dataset.add;const input=el("qty-"+k);const q=Number(input.value);if(!validQty(q)){input.reportValidity();return;}
- if((cart[k]||0)+q>100){el("cart-message").textContent="Please request a bulk quote for more than 100 packs of one size.";location.hash="cart";return;}
+ button.addEventListener("click",()=>{const k=button.dataset.add;const input=el("qty-"+k);const q=Number(input.value);if(!validQty(q,k)){input.reportValidity();return;}
+ if((cart[k]||0)+q>maxQty(k)){el("cart-message").textContent="Maximum quantity for this item is "+maxQty(k)+". Contact us for larger orders.";location.hash="cart";return;}
  cart[k]=(cart[k]||0)+q;save();render();location.hash="cart";});
 }
 render();
