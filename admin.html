@@ -207,6 +207,7 @@ label { display: block; }
             min="0" step="1" required>
             </label>
 
+            <fieldset style="border:1px solid #41516a;border-radius:8px;padding:12px;margin:12px 0"><legend>Shipping package — one selling unit</legend><p>Enter the actual packed weight, including packaging, and outside box dimensions. For a 500-pack or 1,000-pack, measure the entire pack. Leave all fields blank until measured.</p><div class="stats"><label class="stat">Pounds<input id="packLb" type="number" min="0" max="150" step="1" placeholder="lb"></label><label class="stat">Ounces<input id="packOz" type="number" min="0" max="15.99" step="0.01" placeholder="oz"></label></div><div class="stats"><label class="stat">Length (in)<input id="packLength" type="number" min="0.1" max="108" step="0.1"></label><label class="stat">Width (in)<input id="packWidth" type="number" min="0.1" max="108" step="0.1"></label><label class="stat">Height (in)<input id="packHeight" type="number" min="0.1" max="108" step="0.1"></label></div><p>For a combined order, use the shipping calculator with the actual larger box and total packed weight to compare rates.</p></fieldset>
             <label>Product Picture URL
             <input id="imageUrl" placeholder="https://...">
             </label>
@@ -412,7 +413,16 @@ el("productForm").addEventListener("submit", async e => {
     const picture=el("imageUrl").value.trim();
     if(picture&&!safeImage(picture)){message("Choose a supported picture or enter a valid HTTPS image URL.");return;}
 
+    const packageIds=["packLb","packOz","packLength","packWidth","packHeight"];
+    const hasPackage=packageIds.some(id=>el(id).value.trim()!=="");
+    const weight=Number(el("packLb").value)*16+Number(el("packOz").value);
+    const dims=["packLength","packWidth","packHeight"].map(id=>Number(el(id).value));
+    if(hasPackage&&(!Number.isFinite(weight)||weight<0.16||weight>2400||dims.some(x=>!Number.isFinite(x)||x<0.1||x>108))){message("Enter a positive packed weight and all three box dimensions, or leave all shipping fields blank.");return;}
     const product = {
+        packed_weight_oz:hasPackage?weight:null,
+        box_length_in:hasPackage?dims[0]:null,
+        box_width_in:hasPackage?dims[1]:null,
+        box_height_in:hasPackage?dims[2]:null,
         sku: el("sku").value.trim(),
         name: el("productName").value.trim(),
         category: el("category").value.trim(),
@@ -473,6 +483,12 @@ function editProduct(p) {
     el("price").value = p.price;
     el("quantity").value = p.stock_quantity;
     el("quantity").readOnly=isJoint(p);
+    const oz=p.packed_weight_oz==null?null:Number(p.packed_weight_oz);
+    el("packLb").value=oz===null?"":Math.floor(oz/16);
+    el("packOz").value=oz===null?"":Number((oz%16).toFixed(2));
+    el("packLength").value=p.box_length_in??"";
+    el("packWidth").value=p.box_width_in??"";
+    el("packHeight").value=p.box_height_in??"";
     el("imageUrl").value = p.image_url || "";
     previewImage();
     el("active").checked = p.active;
@@ -570,6 +586,8 @@ function renderProducts() {
             " | " + (p.active ? "Active" : "Hidden");
 
         card.appendChild(details);
+        const packageInfo=document.createElement("p");packageInfo.textContent=p.packed_weight_oz==null?"Shipping package: not measured":("Shipping package: "+Math.floor(Number(p.packed_weight_oz)/16)+" lb "+Number((Number(p.packed_weight_oz)%16).toFixed(2))+" oz | "+p.box_length_in+" × "+p.box_width_in+" × "+p.box_height_in+" in");card.appendChild(packageInfo);
+        if(p.packed_weight_oz!=null)addButton(card,"Use Package in Shipping Calculator",()=>{el("shipLength").value=p.box_length_in;el("shipWidth").value=p.box_width_in;el("shipHeight").value=p.box_height_in;el("shipWeight").value=(Number(p.packed_weight_oz)/16).toFixed(2);el("shippoRateForm").scrollIntoView({behavior:"smooth"});});
 
         if(!isJoint(p)){addButton(card, "-1 Sold", () => changeStock(p, -1));
         addButton(card, "+1 Stock", () => changeStock(p, 1));
