@@ -548,7 +548,7 @@ function render(){invalidateShipping();
 function showProduct(p){
  const root=el(p.group);const card=node("article",undefined,"product");
  const src=safeImage(p.image);if(src){const img=node("img");img.src=src;img.alt=p.name;img.loading="lazy";img.style.cssText="display:block;width:100%;height:250px;object-fit:contain;background:white";img.onerror=()=>img.remove();card.append(img);}
- const info=node("div",undefined,"product-info");info.append(node("h3",p.name),node("p",p.description));const reviewLink=node("a","Read or write reviews","shop-link");reviewLink.href="reviews.html?sku="+encodeURIComponent(p.sku);info.append(reviewLink);
+ const info=node("div",undefined,"product-info");info.append(node("h3",p.name),node("p",p.description));const reviewLink=node("a","Read or write reviews","shop-link");reviewLink.href="reviews.html?sku="+encodeURIComponent(p.sku);info.append(reviewLink);const ratingLabel=node("p","");ratingLabel.dataset.reviewSku=p.sku;ratingLabel.style.color="#ffce65";info.append(ratingLabel);
  if(p.quote){const a=node("a","Request Bulk Quote","button");a.href="#bulk-quote";info.append(a);}
  else{
  info.append(node("p",money(p.price),"cart-price"),node("p",p.stock>0?"In stock: "+p.stock:"Out of stock","coming"));
@@ -601,5 +601,7 @@ function showShopView(scroll){const target=location.hash.slice(1);for(const id o
 window.addEventListener("hashchange",()=>showShopView(true));document.addEventListener("click",e=>{const link=e.target.closest("a[href^='#']");if(link&&link.hash===location.hash&&views.includes(link.hash.slice(1)))showShopView(true);});
 const q=new URLSearchParams(location.search);if(!location.hash&&(q.has("order_received")||q.has("checkout_cancelled")))location.hash="cart";showShopView(true);
 })();
+</script><script>
+(async()=>{try{const base="https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":"No reviews yet";}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
 </script></body>
 </html>
