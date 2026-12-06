@@ -555,7 +555,7 @@ function showProduct(p){
  const btn=node("button","Add to Cart","button cart-button");btn.type="button";btn.disabled=!p.stock;
  btn.onclick=()=>{const q=Number(input.value);if(!validQty(q,p)){input.reportValidity();return;}if(!validQty((cart.get(p.sku)||0)+q,p)||!fitsShared(p.sku,(cart.get(p.sku)||0)+q,p)){el("cart-message").textContent="Not enough stock for the combined cart quantity.";location.hash="cart";return;}cart.set(p.sku,(cart.get(p.sku)||0)+q);save();render();location.hash="cart";};info.append(btn);
  }
- card.append(info);root.append(card);
+ card.dataset.packSize=String(p.pieces||Number.MAX_SAFE_INTEGER);card.append(info);root.append(card);
 }
 try{
  const url=new URL("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/products");
@@ -577,6 +577,7 @@ try{
   catalog.set(sku,p);showProduct(p);
   if(!quote&&validQty(saved[sku],p)&&fitsShared(sku,saved[sku],p))cart.set(sku,saved[sku]);
  }
+ const jointGrid=el("joint-catalog");for(const card of Array.from(jointGrid.children).sort((a,b)=>Number(a.dataset.packSize)-Number(b.dataset.packSize)))jointGrid.append(card);
  el("joint-status").textContent=el("joint-catalog").children.length?"Online checkout is being prepared.":"Joint protector listings are coming soon.";
  el("blade-status").textContent=el("blade-catalog").children.length?"Online checkout is being prepared.":"Chop saw blade listings are coming soon.";
  el("other-products").hidden=!el("other-catalog").children.length;
