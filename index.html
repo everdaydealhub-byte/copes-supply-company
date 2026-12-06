@@ -178,13 +178,14 @@ footer {
 .checkout-rate {display:flex;align-items:center;gap:12px;padding:14px;border:1px solid #34485f;border-radius:8px;margin:10px 0;cursor:pointer}
 .checkout-rate strong {margin-left:auto}
 @media(max-width:480px){.checkout-grid{grid-template-columns:1fr}}
+.category-link{display:block;text-decoration:none;color:inherit;transition:border-color .15s,background .15s}.category-link:hover,.category-link:focus-visible{border-color:var(--blue);background:#22354d}.category-link:focus-visible{outline:2px solid #83c8ff;outline-offset:3px}.category-action{display:inline-block;color:#83c8ff;font-weight:bold;margin-top:8px}.category-back{display:inline-block;margin-bottom:16px}.category-products{padding-top:25px}.category-products h2{margin-top:0}
 </style>
 </head>
 <body>
 
 <nav>
   <a href="#home">Home</a>
-  <a href="#joint-protectors">Shop</a>
+  <a href="#categories">Shop</a>
   <a href="#chop-saw-blades">Chop Saw Blades</a>
   <a href="#cart">Cart (<span id="cart-count">0</span>)</a>
   <a href="#featured">Featured Products</a>
@@ -214,63 +215,10 @@ footer {
   and equipment replacement parts.
 </p>
 
-<a href="#joint-protectors" class="button">
+<a href="#categories" class="button">
   Explore Our Products
 </a>
 </div>
-
-<section id="joint-protectors">
-<h2>Concrete Joint Protectors</h2>
-<p class="subtitle">Made for concrete crews. Designed to help protect fresh saw-cut joint edges.</p>
-<div id="joint-catalog" class="grid"></div>
-<p id="joint-status" class="cart-notice" role="status">Loading inventory…</p>
-<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Automatic bulk pricing: 500–999 protectors at $0.10 each; 1,000 or more at $0.09 each. Combine packs in your cart to qualify. For special requests, use the custom quote form.</p><a class="button" href="#bulk-quote">Request Bulk Quote</a></div>
-</section>
-<section id="chop-saw-blades">
-<h2>Chop Saw Blades</h2>
-<div id="blade-catalog" class="grid"></div>
-<p id="blade-status" class="cart-notice" role="status">Loading inventory…</p>
-</section>
-<section id="other-products" hidden>
-<h2>Other Products</h2><div id="other-catalog" class="grid"></div>
-</section>
-<section id="bulk-quote"><h2>Request a Bulk Quote</h2><div class="cart-panel"><form id="quote-form" style="display:grid;gap:14px"><label>Customer name<input class="quote-field" name="customer_name" required maxlength="100" autocomplete="name"></label><label>Company name (optional)<input class="quote-field" name="company" maxlength="150" autocomplete="organization"></label><label>Email address<input class="quote-field" name="email" type="email" required maxlength="254" autocomplete="email"></label><label>Phone (optional)<input class="quote-field" name="phone" type="tel" maxlength="40" autocomplete="tel"></label><label>Number of joint protectors<input class="quote-field" name="quantity" type="number" min="500" max="1000000" step="1" value="500" required></label><label>Shipping ZIP code<input class="quote-field" name="zip" required pattern="[0-9]{5}(-[0-9]{4})?" maxlength="10" autocomplete="postal-code"></label><label>Additional comments (optional)<textarea class="quote-field" name="comments" rows="4" maxlength="2000"></textarea></label><div hidden aria-hidden="true"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div><p class="cart-notice">We use these details to respond to your quote request. See our <a class="shop-link" href="#privacy">privacy policy</a>. No payment is required.</p><button class="button cart-button" type="submit" id="quote-submit">Submit Quote Request</button><p id="quote-status" role="status" aria-live="polite"></p></form></div></section>
-<section id="cart">
-<h2>Your Shopping Cart</h2>
-<div class="cart-panel">
-<div id="cart-items"></div>
-<div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span id="live-shipping-total">Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
-<p id="bulk-savings" role="status" class="cart-notice"></p>
-<p id="cart-message" role="status" class="cart-notice"></p>
-<div id="checkout-preparation" class="checkout-section">
-<h3>1. Shipping address</h3>
-<p id="checkout-availability" class="cart-notice">Online checkout is coming soon. The shipping form is a preview only; no address or payment information is submitted while checkout is closed.</p>
-<form id="live-address-form">
-<fieldset id="live-address-fields" disabled>
-<div class="checkout-grid">
-<label class="checkout-wide">Full name<input class="quote-field" name="name" autocomplete="shipping name" required maxlength="100"></label>
-<label class="checkout-wide">Street address<input class="quote-field" name="line1" autocomplete="shipping address-line1" required maxlength="150"></label>
-<label class="checkout-wide">Apartment, suite or unit (optional)<input class="quote-field" name="line2" autocomplete="shipping address-line2" maxlength="100"></label>
-<label>City<input class="quote-field" name="city" autocomplete="shipping address-level2" required maxlength="100"></label>
-<label>State<select class="quote-field" name="state" autocomplete="shipping address-level1" required><option value="">Select state</option><option value="AL">AL</option><option value="AK">AK</option><option value="AZ">AZ</option><option value="AR">AR</option><option value="CA">CA</option><option value="CO">CO</option><option value="CT">CT</option><option value="DE">DE</option><option value="DC">DC</option><option value="FL">FL</option><option value="GA">GA</option><option value="HI">HI</option><option value="ID">ID</option><option value="IL">IL</option><option value="IN">IN</option><option value="IA">IA</option><option value="KS">KS</option><option value="KY">KY</option><option value="LA">LA</option><option value="ME">ME</option><option value="MD">MD</option><option value="MA">MA</option><option value="MI">MI</option><option value="MN">MN</option><option value="MS">MS</option><option value="MO">MO</option><option value="MT">MT</option><option value="NE">NE</option><option value="NV">NV</option><option value="NH">NH</option><option value="NJ">NJ</option><option value="NM">NM</option><option value="NY">NY</option><option value="NC">NC</option><option value="ND">ND</option><option value="OH">OH</option><option value="OK">OK</option><option value="OR">OR</option><option value="PA">PA</option><option value="RI">RI</option><option value="SC">SC</option><option value="SD">SD</option><option value="TN">TN</option><option value="TX">TX</option><option value="UT">UT</option><option value="VT">VT</option><option value="VA">VA</option><option value="WA">WA</option><option value="WV">WV</option><option value="WI">WI</option><option value="WY">WY</option></select></label>
-<label>ZIP code<input class="quote-field" name="postal_code" autocomplete="shipping postal-code" inputmode="numeric" pattern="[0-9]{5}(-[0-9]{4})?" required maxlength="10"></label>
-<label>Country<input class="quote-field" value="United States" readonly></label>
-</div>
-<button id="live-calculate-rates" type="submit" class="button cart-button">Calculate Shipping</button>
-</fieldset>
-</form>
-<h3>2. Choose a shipping service</h3>
-<p class="cart-notice">Available UPS and USPS services will appear here after your shipping address and cart have been checked.</p>
-<div id="live-rate-results" aria-live="polite"></div>
-<h3>3. Secure payment</h3>
-<p class="cart-notice">Sales tax is calculated by Stripe before payment. Shipping rates depend on the destination and actual packed size and weight.</p>
-<button id="live-checkout-button" type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
-<p id="live-checkout-status" role="status" aria-live="polite" class="cart-notice"></p>
-</div>
-<p class="cart-notice">Your product cart is saved on this browser when local storage is available. Shipping addresses are not stored in the cart.</p>
-<a class="shop-link" href="#joint-protectors">Continue shopping</a>
-</div>
-</section>
 
 <section id="categories">
   <h2>Shop by Category</h2>
@@ -311,15 +259,15 @@ footer {
       </p>
     </div>
 
-    <div class="card">
+    <a class="card category-link" href="#joint-protectors" aria-controls="joint-protectors" aria-expanded="false">
       <div class="emoji">🧱</div>
-      <h3><a class="shop-link" href="#joint-protectors">Joint Protectors</a></h3>
+      <h3>Joint Protectors</h3>
       <p>
         Concrete saw-cut joint protectors
         designed to help protect fresh
         concrete joint edges during finishing.
-      </p>
-    </div>
+      </p><span class="category-action">Shop joint protectors ›</span>
+    </a>
 
     <div class="card">
       <div class="emoji">🔧</div>
@@ -338,10 +286,63 @@ footer {
         Cutting wheels, grinding wheels,
         specialty tools and practical
         accessories for concrete crews.
-      </p>
+      </p><a class="shop-link category-action" href="#chop-saw-blades">Shop chop saw blades ›</a>
     </div>
 
   </div>
+</section>
+
+<section id="joint-protectors" class="category-products" hidden><a href="#categories" class="shop-link category-back">‹ Back to categories</a>
+<h2>Concrete Joint Protectors</h2>
+<p class="subtitle">Made for concrete crews. Designed to help protect fresh saw-cut joint edges.</p>
+<div id="joint-catalog" class="grid"></div>
+<p id="joint-status" class="cart-notice" role="status">Loading inventory…</p>
+<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Automatic bulk pricing: 500–999 protectors at $0.10 each; 1,000 or more at $0.09 each. Combine packs in your cart to qualify. For special requests, use the custom quote form.</p><a class="button" href="#bulk-quote">Request Bulk Quote</a></div>
+</section>
+<section id="chop-saw-blades" class="category-products" hidden><a href="#categories" class="shop-link category-back">‹ Back to categories</a>
+<h2>Chop Saw Blades</h2>
+<div id="blade-catalog" class="grid"></div>
+<p id="blade-status" class="cart-notice" role="status">Loading inventory…</p>
+</section>
+<section id="other-products" hidden>
+<h2>Other Products</h2><div id="other-catalog" class="grid"></div>
+</section>
+<section id="bulk-quote" class="category-products" hidden><a href="#joint-protectors" class="shop-link category-back">‹ Back to joint protectors</a><h2>Request a Bulk Quote</h2><div class="cart-panel"><form id="quote-form" style="display:grid;gap:14px"><label>Customer name<input class="quote-field" name="customer_name" required maxlength="100" autocomplete="name"></label><label>Company name (optional)<input class="quote-field" name="company" maxlength="150" autocomplete="organization"></label><label>Email address<input class="quote-field" name="email" type="email" required maxlength="254" autocomplete="email"></label><label>Phone (optional)<input class="quote-field" name="phone" type="tel" maxlength="40" autocomplete="tel"></label><label>Number of joint protectors<input class="quote-field" name="quantity" type="number" min="500" max="1000000" step="1" value="500" required></label><label>Shipping ZIP code<input class="quote-field" name="zip" required pattern="[0-9]{5}(-[0-9]{4})?" maxlength="10" autocomplete="postal-code"></label><label>Additional comments (optional)<textarea class="quote-field" name="comments" rows="4" maxlength="2000"></textarea></label><div hidden aria-hidden="true"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div><p class="cart-notice">We use these details to respond to your quote request. See our <a class="shop-link" href="#privacy">privacy policy</a>. No payment is required.</p><button class="button cart-button" type="submit" id="quote-submit">Submit Quote Request</button><p id="quote-status" role="status" aria-live="polite"></p></form></div></section>
+<section id="cart" class="category-products" hidden>
+<h2>Your Shopping Cart</h2>
+<div class="cart-panel">
+<div id="cart-items"></div>
+<div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span id="live-shipping-total">Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
+<p id="bulk-savings" role="status" class="cart-notice"></p>
+<p id="cart-message" role="status" class="cart-notice"></p>
+<div id="checkout-preparation" class="checkout-section">
+<h3>1. Shipping address</h3>
+<p id="checkout-availability" class="cart-notice">Online checkout is coming soon. The shipping form is a preview only; no address or payment information is submitted while checkout is closed.</p>
+<form id="live-address-form">
+<fieldset id="live-address-fields" disabled>
+<div class="checkout-grid">
+<label class="checkout-wide">Full name<input class="quote-field" name="name" autocomplete="shipping name" required maxlength="100"></label>
+<label class="checkout-wide">Street address<input class="quote-field" name="line1" autocomplete="shipping address-line1" required maxlength="150"></label>
+<label class="checkout-wide">Apartment, suite or unit (optional)<input class="quote-field" name="line2" autocomplete="shipping address-line2" maxlength="100"></label>
+<label>City<input class="quote-field" name="city" autocomplete="shipping address-level2" required maxlength="100"></label>
+<label>State<select class="quote-field" name="state" autocomplete="shipping address-level1" required><option value="">Select state</option><option value="AL">AL</option><option value="AK">AK</option><option value="AZ">AZ</option><option value="AR">AR</option><option value="CA">CA</option><option value="CO">CO</option><option value="CT">CT</option><option value="DE">DE</option><option value="DC">DC</option><option value="FL">FL</option><option value="GA">GA</option><option value="HI">HI</option><option value="ID">ID</option><option value="IL">IL</option><option value="IN">IN</option><option value="IA">IA</option><option value="KS">KS</option><option value="KY">KY</option><option value="LA">LA</option><option value="ME">ME</option><option value="MD">MD</option><option value="MA">MA</option><option value="MI">MI</option><option value="MN">MN</option><option value="MS">MS</option><option value="MO">MO</option><option value="MT">MT</option><option value="NE">NE</option><option value="NV">NV</option><option value="NH">NH</option><option value="NJ">NJ</option><option value="NM">NM</option><option value="NY">NY</option><option value="NC">NC</option><option value="ND">ND</option><option value="OH">OH</option><option value="OK">OK</option><option value="OR">OR</option><option value="PA">PA</option><option value="RI">RI</option><option value="SC">SC</option><option value="SD">SD</option><option value="TN">TN</option><option value="TX">TX</option><option value="UT">UT</option><option value="VT">VT</option><option value="VA">VA</option><option value="WA">WA</option><option value="WV">WV</option><option value="WI">WI</option><option value="WY">WY</option></select></label>
+<label>ZIP code<input class="quote-field" name="postal_code" autocomplete="shipping postal-code" inputmode="numeric" pattern="[0-9]{5}(-[0-9]{4})?" required maxlength="10"></label>
+<label>Country<input class="quote-field" value="United States" readonly></label>
+</div>
+<button id="live-calculate-rates" type="submit" class="button cart-button">Calculate Shipping</button>
+</fieldset>
+</form>
+<h3>2. Choose a shipping service</h3>
+<p class="cart-notice">Available UPS and USPS services will appear here after your shipping address and cart have been checked.</p>
+<div id="live-rate-results" aria-live="polite"></div>
+<h3>3. Secure payment</h3>
+<p class="cart-notice">Sales tax is calculated by Stripe before payment. Shipping rates depend on the destination and actual packed size and weight.</p>
+<button id="live-checkout-button" type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
+<p id="live-checkout-status" role="status" aria-live="polite" class="cart-notice"></p>
+</div>
+<p class="cart-notice">Your product cart is saved on this browser when local storage is available. Shipping addresses are not stored in the cart.</p>
+<a class="shop-link" href="#categories">Continue shopping</a>
+</div>
 </section>
 
 <section id="featured">
@@ -591,5 +592,12 @@ try{
 </script>
 <script>
 (function(){const form=document.getElementById("quote-form"),status=document.getElementById("quote-status"),button=document.getElementById("quote-submit");form.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;const d=new FormData(form);if(d.get("website"))return;const q={customer_name:String(d.get("customer_name")).trim(),company:String(d.get("company")).trim(),email:String(d.get("email")).trim(),phone:String(d.get("phone")).trim(),quantity:Number(d.get("quantity")),zip:String(d.get("zip")).trim(),comments:String(d.get("comments")).trim()};button.disabled=true;status.textContent="Submitting request…";try{const res=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/submit-quote",{method:"POST",headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"},body:JSON.stringify(q)});if(!res.ok)throw Error("Submission failed");form.reset();status.textContent="Thank you! Your quote request has been received. We will contact you using the email you provided.";}catch{status.textContent="Your request was not confirmed. Please try again or contact everdaydealhub@gmail.com.";}finally{button.disabled=false;}});})();
+</script><script>
+(function(){
+const views=["joint-protectors","chop-saw-blades","bulk-quote","cart"];
+function showShopView(scroll){const target=location.hash.slice(1);for(const id of views){document.getElementById(id).hidden=id!==target;}const joint=document.querySelector('.category-link[href="#joint-protectors"]');if(joint)joint.setAttribute("aria-expanded",String(target==="joint-protectors"));if(views.includes(target)&&scroll)requestAnimationFrame(()=>document.getElementById(target).scrollIntoView({block:"start"}));}
+window.addEventListener("hashchange",()=>showShopView(true));document.addEventListener("click",e=>{const link=e.target.closest("a[href^='#']");if(link&&link.hash===location.hash&&views.includes(link.hash.slice(1)))showShopView(true);});
+const q=new URLSearchParams(location.search);if(!location.hash&&(q.has("order_received")||q.has("checkout_cancelled")))location.hash="cart";showShopView(true);
+})();
 </script></body>
 </html>
