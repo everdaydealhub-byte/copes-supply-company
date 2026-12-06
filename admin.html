@@ -596,6 +596,14 @@ function renderProducts() {
         return;
     }
 
+    function packSize(p){
+        if(!isJoint(p))return Number.MAX_SAFE_INTEGER;
+        if(/^jp-500$/i.test(p.sku))return 500;
+        if(/minimum purchase of 1000/i.test(p.name))return 1000;
+        const match=(p.name+" "+p.sku).match(/\b(50|100|150)\s*[- ]?\s*pack\b/i)||p.sku.match(/^jp[-_ ]?(50|100|150)$/i);
+        return match?Number(match[1]):Number.MAX_SAFE_INTEGER;
+    }
+    filtered.sort((a,b)=>Number(isJoint(b))-Number(isJoint(a))||packSize(a)-packSize(b)||a.name.localeCompare(b.name));
     filtered.forEach(p => {
 
         const card = document.createElement("div");
