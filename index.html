@@ -189,6 +189,7 @@ footer {
   <a href="#chop-saw-blades">Chop Saw Blades</a>
   <a href="#cart">Cart (<span id="cart-count">0</span>)</a>
   <a href="#featured">Featured Products</a>
+  <a href="reviews.html">Customer Reviews</a>
   <a href="#about">About Us</a>
   <a href="#support">Customer Support</a>
 </nav>
@@ -547,7 +548,7 @@ function render(){invalidateShipping();
 function showProduct(p){
  const root=el(p.group);const card=node("article",undefined,"product");
  const src=safeImage(p.image);if(src){const img=node("img");img.src=src;img.alt=p.name;img.loading="lazy";img.style.cssText="display:block;width:100%;height:250px;object-fit:contain;background:white";img.onerror=()=>img.remove();card.append(img);}
- const info=node("div",undefined,"product-info");info.append(node("h3",p.name),node("p",p.description));
+ const info=node("div",undefined,"product-info");info.append(node("h3",p.name),node("p",p.description));const reviewLink=node("a","Read or write reviews","shop-link");reviewLink.href="reviews.html?sku="+encodeURIComponent(p.sku);info.append(reviewLink);
  if(p.quote){const a=node("a","Request Bulk Quote","button");a.href="#bulk-quote";info.append(a);}
  else{
  info.append(node("p",money(p.price),"cart-price"),node("p",p.stock>0?"In stock: "+p.stock:"Out of stock","coming"));
