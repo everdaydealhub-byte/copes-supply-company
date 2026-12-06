@@ -207,7 +207,7 @@ label { display: block; }
             min="0" step="1" required>
             </label>
 
-            <fieldset style="border:1px solid #41516a;border-radius:8px;padding:12px;margin:12px 0"><legend>Shipping package — one selling unit</legend><p>Enter the actual packed weight, including packaging, and outside box dimensions. For a 500-pack or 1,000-pack, measure the entire pack. Leave all fields blank until measured.</p><div class="stats"><label class="stat">Pounds<input id="packLb" type="number" min="0" max="150" step="1" placeholder="lb"></label><label class="stat">Ounces<input id="packOz" type="number" min="0" max="15.99" step="0.01" placeholder="oz"></label></div><div class="stats"><label class="stat">Length (in)<input id="packLength" type="number" min="0.1" max="108" step="0.1"></label><label class="stat">Width (in)<input id="packWidth" type="number" min="0.1" max="108" step="0.1"></label><label class="stat">Height (in)<input id="packHeight" type="number" min="0.1" max="108" step="0.1"></label></div><p>For a combined order, use the shipping calculator with the actual larger box and total packed weight to compare rates.</p></fieldset>
+            <fieldset style="border:1px solid #41516a;border-radius:8px;padding:12px;margin:12px 0"><legend>Shipping package — one selling unit</legend><p>Enter the actual packed weight, including packaging, and outside box dimensions. For a 500-pack or 1,000-pack, measure the entire pack. Leave all fields blank until measured.</p><div class="stats"><label class="stat">Pounds<input id="packLb" type="number" min="0" max="150" step="1" placeholder="lb"></label><label class="stat">Ounces<input id="packOz" type="number" min="0" max="15.99" step="0.01" placeholder="oz"></label></div><div class="stats"><label class="stat">Length (in)<input id="packLength" type="number" min="0.1" max="108" step="0.1"></label><label class="stat">Width (in)<input id="packWidth" type="number" min="0.1" max="108" step="0.1"></label><label class="stat">Height (in)<input id="packHeight" type="number" min="0.1" max="108" step="0.1"></label></div><label>Bagged product weight, without outer shipping box (oz)<input id="packBagged" type="number" min="0.01" max="2400" step="any" placeholder="Leave blank until measured"></label><p>For combined protector orders, enter the measured bagged weight for one selling unit and save measured box capacity under Box Management. Mixed-product orders require a manual quote until verified packing rules are available.</p></fieldset>
             <label>Product Picture URL
             <input id="imageUrl" placeholder="https://...">
             </label>
@@ -441,7 +441,9 @@ el("productForm").addEventListener("submit", async e => {
     const weight=Number(el("packLb").value)*16+Number(el("packOz").value);
     const dims=["packLength","packWidth","packHeight"].map(id=>Number(el(id).value));
     if(hasPackage&&(!Number.isFinite(weight)||weight<0.16||weight>2400||dims.some(x=>!Number.isFinite(x)||x<0.1||x>108))){message("Enter a positive packed weight and all three box dimensions, or leave all shipping fields blank.");return;}
+    const bagged=el("packBagged").value.trim()===""?null:Number(el("packBagged").value);if(bagged!==null&&(!Number.isFinite(bagged)||bagged<=0||bagged>2400)){message("Enter valid measured bagged weight or leave blank.");return;}
     const product = {
+        bagged_weight_oz:bagged,
         packed_weight_oz:hasPackage?weight:null,
         box_length_in:hasPackage?dims[0]:null,
         box_width_in:hasPackage?dims[1]:null,
@@ -506,6 +508,7 @@ function editProduct(p) {
     el("price").value = p.price;
     el("quantity").value = p.stock_quantity;
     el("quantity").readOnly=isJoint(p);
+    el("packBagged").value=p.bagged_weight_oz??"";
     const oz=p.packed_weight_oz==null?null:Number(p.packed_weight_oz);
     el("packLb").value=oz===null?"":Math.floor(oz/16);
     el("packOz").value=oz===null?"":Number((oz%16).toFixed(2));
