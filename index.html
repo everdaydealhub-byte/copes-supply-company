@@ -168,6 +168,16 @@ footer {
 .cart-notice { color:#b9c8d9;line-height:1.6; }
 
 .quote-field{display:block;width:100%;margin-top:8px;padding:12px;background:#0c1119;color:white;border:1px solid #52708e;border-radius:6px;font:inherit} #bulk-quote .cart-panel{max-width:720px;margin:auto}
+.checkout-section {border-top:1px solid #34485f;margin:24px 0;padding-top:16px}
+.checkout-section h3 {color:#83c8ff;margin-top:24px}
+.checkout-section fieldset {border:0;padding:0;margin:0;min-width:0}
+.checkout-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:16px}
+.checkout-grid label {min-width:0}
+.checkout-wide {grid-column:1/-1}
+.checkout-section fieldset:disabled input,.checkout-section fieldset:disabled select {opacity:.65}
+.checkout-rate {display:flex;align-items:center;gap:12px;padding:14px;border:1px solid #34485f;border-radius:8px;margin:10px 0;cursor:pointer}
+.checkout-rate strong {margin-left:auto}
+@media(max-width:480px){.checkout-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -229,11 +239,35 @@ footer {
 <h2>Your Shopping Cart</h2>
 <div class="cart-panel">
 <div id="cart-items"></div>
-<div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span>Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
+<div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span id="live-shipping-total">Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
 <p id="bulk-savings" role="status" class="cart-notice"></p>
 <p id="cart-message" role="status" class="cart-notice"></p>
-<button type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
-<p class="cart-notice">Secure checkout is being configured. Your cart is saved on this browser when local storage is available. No payment is collected.</p>
+<div id="checkout-preparation" class="checkout-section">
+<h3>1. Shipping address</h3>
+<p id="checkout-availability" class="cart-notice">Online checkout is coming soon. The shipping form is a preview only; no address or payment information is submitted while checkout is closed.</p>
+<form id="live-address-form">
+<fieldset id="live-address-fields" disabled>
+<div class="checkout-grid">
+<label class="checkout-wide">Full name<input class="quote-field" name="name" autocomplete="shipping name" required maxlength="100"></label>
+<label class="checkout-wide">Street address<input class="quote-field" name="line1" autocomplete="shipping address-line1" required maxlength="150"></label>
+<label class="checkout-wide">Apartment, suite or unit (optional)<input class="quote-field" name="line2" autocomplete="shipping address-line2" maxlength="100"></label>
+<label>City<input class="quote-field" name="city" autocomplete="shipping address-level2" required maxlength="100"></label>
+<label>State<select class="quote-field" name="state" autocomplete="shipping address-level1" required><option value="">Select state</option><option value="AL">AL</option><option value="AK">AK</option><option value="AZ">AZ</option><option value="AR">AR</option><option value="CA">CA</option><option value="CO">CO</option><option value="CT">CT</option><option value="DE">DE</option><option value="DC">DC</option><option value="FL">FL</option><option value="GA">GA</option><option value="HI">HI</option><option value="ID">ID</option><option value="IL">IL</option><option value="IN">IN</option><option value="IA">IA</option><option value="KS">KS</option><option value="KY">KY</option><option value="LA">LA</option><option value="ME">ME</option><option value="MD">MD</option><option value="MA">MA</option><option value="MI">MI</option><option value="MN">MN</option><option value="MS">MS</option><option value="MO">MO</option><option value="MT">MT</option><option value="NE">NE</option><option value="NV">NV</option><option value="NH">NH</option><option value="NJ">NJ</option><option value="NM">NM</option><option value="NY">NY</option><option value="NC">NC</option><option value="ND">ND</option><option value="OH">OH</option><option value="OK">OK</option><option value="OR">OR</option><option value="PA">PA</option><option value="RI">RI</option><option value="SC">SC</option><option value="SD">SD</option><option value="TN">TN</option><option value="TX">TX</option><option value="UT">UT</option><option value="VT">VT</option><option value="VA">VA</option><option value="WA">WA</option><option value="WV">WV</option><option value="WI">WI</option><option value="WY">WY</option></select></label>
+<label>ZIP code<input class="quote-field" name="postal_code" autocomplete="shipping postal-code" inputmode="numeric" pattern="[0-9]{5}(-[0-9]{4})?" required maxlength="10"></label>
+<label>Country<input class="quote-field" value="United States" readonly></label>
+</div>
+<button id="live-calculate-rates" type="submit" class="button cart-button">Calculate Shipping</button>
+</fieldset>
+</form>
+<h3>2. Choose a shipping service</h3>
+<p class="cart-notice">Available UPS and USPS services will appear here after your shipping address and cart have been checked.</p>
+<div id="live-rate-results" aria-live="polite"></div>
+<h3>3. Secure payment</h3>
+<p class="cart-notice">Sales tax is calculated by Stripe before payment. Shipping rates depend on the destination and actual packed size and weight.</p>
+<button id="live-checkout-button" type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
+<p id="live-checkout-status" role="status" aria-live="polite" class="cart-notice"></p>
+</div>
+<p class="cart-notice">Your product cart is saved on this browser when local storage is available. Shipping addresses are not stored in the cart.</p>
 <a class="shop-link" href="#joint-protectors">Continue shopping</a>
 </div>
 </section>
@@ -462,7 +496,40 @@ function validQty(q,p){return Number.isSafeInteger(q)&&q>=1&&q<=p.stock;}
 function fitsShared(sku,q,p){if(!p.pieces)return true;let total=q*p.pieces;for(const [k,n] of cart){if(k!==sku)total+=n*(catalog.get(k)?.pieces||0);}return total<=sharedStock;}
 function node(tag,content,cls){const e=document.createElement(tag);if(content!==undefined)e.textContent=content;if(cls)e.className=cls;return e;}
 function bulkRate(pieces){return pieces>=1000?9:pieces>=500?10:0;}
-function render(){
+// Release switch: leave false until live Shippo quotes, packaging, tax, and payment recovery pass testing.
+const LIVE_STOREFRONT_READY=false;
+const checkoutBase="https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/";
+const checkoutHeaders={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"};
+let shippingSelection=null,quoteGeneration=0,checkoutBusy=false;
+function invalidateShipping(){quoteGeneration++;shippingSelection=null;el("live-rate-results").replaceChildren();el("live-shipping-total").textContent="Calculated at checkout";el("live-checkout-button").disabled=true;}
+function checkoutItems(){return Array.from(cart,([sku,quantity])=>({sku,quantity}));}
+function checkoutAddress(){const d=new FormData(el("live-address-form"));return {name:String(d.get("name")||"").trim(),line1:String(d.get("line1")||"").trim(),line2:String(d.get("line2")||"").trim(),city:String(d.get("city")||"").trim(),state:String(d.get("state")||"").trim(),postal_code:String(d.get("postal_code")||"").trim(),country:"US"};}
+el("live-address-fields").disabled=!LIVE_STOREFRONT_READY;
+el("live-address-form").addEventListener("input",()=>{invalidateShipping();el("live-checkout-status").textContent="";});
+el("live-address-form").addEventListener("submit",async e=>{
+ e.preventDefault();if(!LIVE_STOREFRONT_READY||checkoutBusy)return;
+ if(!cart.size){el("live-checkout-status").textContent="Add products to your cart first.";return;}
+ invalidateShipping();const generation=quoteGeneration,button=el("live-calculate-rates"),status=el("live-checkout-status");
+ button.disabled=true;status.textContent="Checking available shipping services…";
+ try{
+  const response=await fetch(checkoutBase+"live-shipping-rates",{method:"POST",headers:checkoutHeaders,body:JSON.stringify({items:checkoutItems(),address:checkoutAddress()}),cache:"no-store"});
+  const result=await response.json();if(generation!==quoteGeneration)return;
+  if(!response.ok)throw Error(typeof result.error==="string"?result.error:"Shipping rates unavailable.");
+  if(typeof result.quote_id!=="string"||!Array.isArray(result.rates))throw Error("Invalid shipping response.");
+  const rates=result.rates.filter(r=>["UPS","USPS"].includes(r.carrier)&&typeof r.service==="string"&&typeof r.rate_id==="string"&&Number.isSafeInteger(r.cents)&&r.cents>=0);
+  if(!rates.length)throw Error("No available shipping service for this cart and address.");
+  for(const r of rates){const label=node("label",undefined,"checkout-rate"),radio=node("input");radio.type="radio";radio.name="live-shipping-rate";radio.addEventListener("change",()=>{if(generation!==quoteGeneration||checkoutBusy)return;shippingSelection={quote_id:result.quote_id,rate_id:r.rate_id};el("live-shipping-total").textContent=money(r.cents);el("live-checkout-button").disabled=false;status.textContent="Shipping selected. Sales tax is calculated at secure checkout.";});label.append(radio,node("span",r.carrier+" — "+r.service),node("strong",money(r.cents)));el("live-rate-results").append(label);}
+  status.textContent="Select a shipping service to continue.";
+ }catch(e){if(generation===quoteGeneration)status.textContent=e instanceof Error?e.message:"Shipping rates unavailable.";}finally{button.disabled=false;}
+});
+el("live-checkout-button").addEventListener("click",async()=>{
+ if(!LIVE_STOREFRONT_READY||!shippingSelection||checkoutBusy||!cart.size)return;
+ const status=el("live-checkout-status"),button=el("live-checkout-button");checkoutBusy=true;button.disabled=true;status.textContent="Preparing secure checkout…";
+ try{const r=await fetch(checkoutBase+"live-cart-checkout",{method:"POST",headers:checkoutHeaders,body:JSON.stringify({items:checkoutItems(),shipping:shippingSelection}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.error==="string"?d.error:"Checkout unavailable.");const url=new URL(d.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw Error("Invalid payment redirect.");location.assign(url.href);}catch(e){invalidateShipping();status.textContent=(e instanceof Error?e.message:"Checkout unavailable.")+" Calculate shipping again before retrying.";}finally{checkoutBusy=false;}
+});
+if(LIVE_STOREFRONT_READY){el("checkout-availability").textContent="Enter your US delivery address to compare shipping services.";el("live-checkout-button").textContent="Proceed to Secure Checkout";}
+const checkoutReturn=new URLSearchParams(location.search);if(checkoutReturn.has("checkout_cancelled"))el("live-checkout-status").textContent="Checkout cancelled. Your cart has been retained.";else if(checkoutReturn.has("order_received"))el("live-checkout-status").textContent="Returned from payment. Your order is confirmed only after Stripe verifies payment; check your email for confirmation.";
+function render(){invalidateShipping();
  const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,blades=0,units=0,jointSubtotal=0;
  for(const [sku,q] of cart){
   const p=catalog.get(sku);if(!p||!validQty(q,p)||p.quote)continue;
