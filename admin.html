@@ -118,6 +118,15 @@ input[type="checkbox"] {
 label { display: block; }
 
 header{padding:16px 20px;display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap}header img{width:64px}header h1{font-size:clamp(20px,4vw,30px);margin:0}header p{margin:0;color:#b9c8d9}main{max-width:1180px}.owner-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.owner-toolbar strong{font-size:24px}.owner-toolbar p{margin:6px 0;color:#b9c8d9}.owner-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:6px;padding:8px;background:#101c2b;border:1px solid #304258;border-radius:12px;margin-bottom:20px;position:sticky;top:0;z-index:2}.owner-nav button{margin:0;background:transparent;color:#d9e5f3;border:1px solid transparent;min-height:44px;padding:10px 8px}.owner-nav button[aria-pressed=true]{background:#1689eb;color:white;border-color:#69baff}.panel{border:1px solid #304258;box-shadow:0 4px 12px #0002}.panel h2{margin-top:0}.panel p{line-height:1.5}.launch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.launch-grid>div{background:#0c1119;padding:16px;border-radius:8px}.test-banner{border-color:#c29b55;color:#ffe0a0}select{max-width:100%;background:#0c1119;color:#f5f8ff;border:1px solid #41516a;border-radius:6px;padding:10px;margin:6px 0 14px;font:inherit}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #83c8ff;outline-offset:2px}@media(max-width:600px){main{padding:12px}.panel{padding:16px}.owner-nav{position:static;grid-template-columns:repeat(2,1fr)}.owner-toolbar strong{font-size:20px}.stat{min-width:110px;padding:12px}}
+#catalogOrderNotice:empty, #catalogOrderStatus:empty { display: none; }
+.catalog-order-panel { border: 1px solid #41516a; padding: 14px; margin: 12px 0; border-radius: 8px; }
+.catalog-order-panel h3 { margin-top: 0; }
+.catalog-order-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.catalog-order-rows { padding: 0; list-style: none; }
+.catalog-order-rows li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid #41516a; padding: 5px 0; }
+.catalog-order-rows span { overflow-wrap: anywhere; }
+.catalog-order-rows li > div { display: flex; flex-shrink: 0; }
+.catalog-order-rows button { width: 44px; height: 44px; padding: 0; margin: 2px; font-size: 20px; }
 </style>
 </head>
 
@@ -177,6 +186,20 @@ header{padding:16px 20px;display:flex;align-items:center;justify-content:center;
 
     <div class="panel">
         <h2>Current Inventory</h2>
+        <div class="catalog-order-actions">
+            <button type="button" id="reorderProducts" aria-controls="catalogOrderPanel">Reorder Products</button>
+            <button type="button" id="reorderCategories" aria-controls="catalogOrderPanel">Reorder Categories</button>
+        </div>
+        <p id="catalogOrderNotice" role="status"></p>
+        <section id="catalogOrderPanel" class="catalog-order-panel" aria-labelledby="catalogOrderTitle" hidden>
+            <h3 id="catalogOrderTitle" tabindex="-1"></h3>
+            <p id="catalogOrderStatus" role="status"></p>
+            <div id="catalogOrderList"></div>
+            <div class="catalog-order-actions">
+                <button type="button" id="catalogOrderSave" disabled>Save Order</button>
+                <button type="button" id="catalogOrderCancel" class="secondary">Cancel</button>
+            </div>
+        </section>
 
         <input id="search"
         placeholder="Search products or part numbers">
@@ -770,7 +793,10 @@ document.getElementById("bundleFind").addEventListener("click",()=>{setTimeout((
 })();
 </script><script>
 (function(){const get=id=>document.getElementById(id);async function load(){const root=get("reviewList"),msg=get("reviewStatus");root.replaceChildren();msg.textContent="Loading reviews…";try{const {data,error}=await db.from("product_reviews").select("id,display_name,rating,body,status,created_at,products(name)").order("created_at",{ascending:false});if(error)throw error;msg.textContent=data.length?data.length+" review(s)":"No reviews yet.";for(const r of data){const box=document.createElement("article");box.style.cssText="border:1px solid #aab5c4;padding:16px;margin:12px 0;border-radius:8px";for(const [tag,value] of [["h3",(r.products?.name||"Product")+" — "+r.rating+"/5"],["p",r.display_name+" · "+new Date(r.created_at).toLocaleDateString()+" · "+r.status],["p",r.body]]){const n=document.createElement(tag);n.textContent=value;n.style.overflowWrap="anywhere";box.append(n)}for(const [label,status] of [["Publish","published"],["Reject policy violation","rejected"]]){if(r.status===status)continue;const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=async()=>{if(status==="rejected"&&!confirm("Reject only for spam, abuse, private information or other policy violations, never for a low rating. Continue?"))return;b.disabled=true;const {data,error}=await db.from("product_reviews").update({status}).eq("id",r.id).select("id");if(error||!data?.length){msg.textContent=error?.message||"Not authorized";b.disabled=false;return}await load()};box.append(b)}root.append(box)}}catch(e){msg.textContent=e.message||"Unable to load reviews."}}get("reviewRefresh").addEventListener("click",load);})();
-</script></body>
+</script>
+<script src="catalog-display-order.js"></script>
+<script src="admin-catalog-order.js"></script>
+</body>
 </html>
 
 

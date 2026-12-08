@@ -228,9 +228,9 @@ footer {
     and finishing crews.
   </p>
 
-  <div class="grid">
+  <div class="grid" id="category-grid">
 
-    <div class="card">
+    <div class="card" data-category-key="power trowel blades">
       <div class="emoji">⚙️</div>
       <h3>Power Trowel Blades</h3>
       <p>
@@ -240,7 +240,7 @@ footer {
       </p>
     </div>
 
-    <div class="card">
+    <div class="card" data-category-key="concrete finishing tools">
       <div class="emoji">🛠️</div>
       <h3>Concrete Finishing Tools</h3>
       <p>
@@ -250,7 +250,7 @@ footer {
       </p>
     </div>
 
-    <div class="card">
+    <div class="card" data-category-key="diamond blades & skid plates">
       <div class="emoji">💎</div>
       <h3>Diamond Blades & Skid Plates</h3>
       <p>
@@ -260,7 +260,7 @@ footer {
       </p>
     </div>
 
-    <a class="card category-link" href="#joint-protectors" aria-controls="joint-protectors" aria-expanded="false">
+    <a class="card category-link" data-category-key="joint protectors" href="#joint-protectors" aria-controls="joint-protectors" aria-expanded="false">
       <div class="emoji">🧱</div>
       <h3>Joint Protectors</h3>
       <p>
@@ -270,7 +270,7 @@ footer {
       </p><span class="category-action">Shop joint protectors ›</span>
     </a>
 
-    <div class="card">
+    <div class="card" data-category-key="equipment replacement parts">
       <div class="emoji">🔧</div>
       <h3>Equipment Replacement Parts</h3>
       <p>
@@ -280,15 +280,21 @@ footer {
       </p>
     </div>
 
-    <div class="card">
+    <div class="card" data-category-key="jobsite tools & accessories">
       <div class="emoji">🏗️</div>
       <h3>Jobsite Tools & Accessories</h3>
       <p>
         Cutting wheels, grinding wheels,
         specialty tools and practical
         accessories for concrete crews.
-      </p><a class="shop-link category-action" href="#chop-saw-blades">Shop chop saw blades ›</a>
+      </p>
     </div>
+
+    <a class="card category-link" data-category-key="chop saw blades" href="#chop-saw-blades" aria-controls="chop-saw-blades" aria-expanded="false">
+      <div class="emoji">🏗️</div>
+      <h3>Chop Saw Blades</h3>
+      <span class="category-action">Shop chop saw blades ›</span>
+    </a>
 
   </div>
 </section>
@@ -304,9 +310,6 @@ footer {
 <h2>Chop Saw Blades</h2>
 <div id="blade-catalog" class="grid"></div>
 <p id="blade-status" class="cart-notice" role="status">Loading inventory…</p>
-</section>
-<section id="other-products" hidden>
-<h2>Other Products</h2><div id="other-catalog" class="grid"></div>
 </section>
 <section id="bulk-quote" class="category-products" hidden><a href="#joint-protectors" class="shop-link category-back">‹ Back to joint protectors</a><h2>Request a Bulk Quote</h2><div class="cart-panel"><form id="quote-form" style="display:grid;gap:14px"><label>Customer name<input class="quote-field" name="customer_name" required maxlength="100" autocomplete="name"></label><label>Company name (optional)<input class="quote-field" name="company" maxlength="150" autocomplete="organization"></label><label>Email address<input class="quote-field" name="email" type="email" required maxlength="254" autocomplete="email"></label><label>Phone (optional)<input class="quote-field" name="phone" type="tel" maxlength="40" autocomplete="tel"></label><label>Number of joint protectors<input class="quote-field" name="quantity" type="number" min="500" max="1000000" step="1" value="500" required></label><label>Shipping ZIP code<input class="quote-field" name="zip" required pattern="[0-9]{5}(-[0-9]{4})?" maxlength="10" autocomplete="postal-code"></label><label>Additional comments (optional)<textarea class="quote-field" name="comments" rows="4" maxlength="2000"></textarea></label><div hidden aria-hidden="true"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div><p class="cart-notice">We use these details to respond to your quote request. See our <a class="shop-link" href="#privacy">privacy policy</a>. No payment is required.</p><button class="button cart-button" type="submit" id="quote-submit">Submit Quote Request</button><p id="quote-status" role="status" aria-live="polite"></p></form></div></section>
 <section id="cart" class="category-products" hidden>
@@ -476,6 +479,7 @@ footer {
   <p>&copy; 2026 Cope's Supply Company.</p>
 </footer>
 
+<script src="catalog-display-order.js"></script>
 <script>
 (async function(){
 "use strict";
@@ -558,14 +562,80 @@ function showProduct(p){
  }
  card.dataset.packSize=String(p.pieces||Number.MAX_SAFE_INTEGER);card.append(info);root.append(card);
 }
+const { category, categories, sortBySavedOrder } = window.catalogDisplayOrder;
+const catalogApi = "https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/";
+const catalogFetch = { headers: { apikey: "sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9" }, cache: "no-store" };
+
+async function readCatalogRows() {
+ const result = [];
+ const query = "products?select=id,sku,name,category,description,price,stock_quantity,image_url&active=eq.true&order=created_at.asc,id.asc";
+ for (let offset = 0; ; offset += 250) {
+  const response = await fetch(catalogApi + query + "&limit=250&offset=" + offset, catalogFetch);
+  if (!response.ok) throw Error("Inventory unavailable");
+  const page = await response.json();
+  if (!Array.isArray(page)) throw Error("Invalid inventory");
+  result.push(...page);
+  if (page.length < 250) return result;
+ }
+}
+
+async function readDisplayOrder() {
+ try {
+  const response = await fetch(catalogApi + "catalog_display_order?select=kind,items", catalogFetch);
+  if (response.ok) return new Map((await response.json()).map(row => [row.kind, row.items]));
+ } catch {}
+ return new Map();
+}
+
+function buildCategoryViews(rows, order) {
+ const grid = el("category-grid");
+ const cards = new Map([...grid.children].map(card => [card.dataset.categoryKey, card]));
+ const labels = categories(rows);
+ const categoryKeys = new Set(rows.map(row => category(row).key));
+ const productGrids = new Map([["joint protectors", "joint-catalog"], ["chop saw blades", "blade-catalog"]]);
+
+ for (const key of sortBySavedOrder(labels.keys(), order)) {
+  const label = labels.get(key);
+  let card = cards.get(key);
+  if (categoryKeys.has(key) && !productGrids.has(key)) {
+   const id = "catalog-" + encodeURIComponent(key);
+   const section = node("section", undefined, "category-products");
+   section.id = id;
+   section.hidden = true;
+   section.dataset.catalogView = "";
+   const back = node("a", "‹ Back to categories", "shop-link category-back");
+   back.href = "#categories";
+   const products = node("div", undefined, "grid");
+   products.id = id + "-products";
+   section.append(back, node("h2", label), products);
+   el("bulk-quote").before(section);
+   productGrids.set(key, products.id);
+
+   const link = node("a", undefined, "card category-link");
+   link.dataset.categoryKey = key;
+   link.href = "#" + id;
+   link.setAttribute("aria-controls", id);
+   link.setAttribute("aria-expanded", "false");
+   if (card) {
+    link.append(...card.childNodes);
+    card.remove();
+   } else {
+    link.append(node("h3", label));
+   }
+   link.append(node("span", "Shop " + label.toLowerCase() + " ›", "category-action"));
+   card = link;
+  }
+  if (card) grid.append(card);
+ }
+ return productGrids;
+}
+
 try{
- const url=new URL("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/products");
- url.searchParams.set("select","sku,name,category,description,price,stock_quantity,image_url");
- url.searchParams.set("active","eq.true");url.searchParams.set("order","name.asc");
- const res=await fetch(url,{headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},cache:"no-store"});
- if(!res.ok)throw Error("Inventory unavailable");const rows=await res.json();if(!Array.isArray(rows))throw Error("Invalid inventory");
+ const [rows, order] = await Promise.all([readCatalogRows(), readDisplayOrder()]);
+ const productGrids = buildCategoryViews(rows, order.get("categories"));
+ window.dispatchEvent(new Event("catalog-views-ready"));
  const sharedResponse=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/shared_inventory?sku=eq.joint-protectors&select=stock_quantity",{headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},cache:"no-store"});if(sharedResponse.ok){const data=await sharedResponse.json();const n=data[0]?.stock_quantity;if(Number.isSafeInteger(n)&&n>=0)sharedStock=n;}
- for(const r of rows){
+ for(const r of sortBySavedOrder(rows, order.get("products"), row => row.id)){
   const sku=String(r.sku||"").trim(),name=String(r.name||"").trim(),description=String(r.description||""),combined=[sku,name,r.category,description].join(" ").toLowerCase();
   const price=Math.round(Number(r.price)*100),stock=Number(r.stock_quantity);
   if(!sku||!name||!Number.isSafeInteger(price)||price<=0||!Number.isSafeInteger(stock)||stock<0)continue;
@@ -573,15 +643,17 @@ try{
   const blade=/chop.?saw|diablo|cut.?off wheel/.test(combined);
   const pack=(name+" "+sku).match(/\b(50|100|150)\s*[- ]?\s*pack\b/i)||sku.match(/^jp[-_ ]?(50|100|150)$/i);
   const bulkPack=joint&&(/^jp-500$/i.test(sku)?500:/minimum purchase of 1000/i.test(name)?1000:0);const quote=joint&&!pack&&!bulkPack;
-  const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?"Bulk packs. Automatic pricing applies across all joint protectors in your cart.":description,price:bulkPack?bulkPack*(bulkPack===1000?9:10):price,stock,image:r.image_url,group:joint?"joint-catalog":blade?"blade-catalog":"other-catalog",pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
+  const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?"Bulk packs. Automatic pricing applies across all joint protectors in your cart.":description,price:bulkPack?bulkPack*(bulkPack===1000?9:10):price,stock,image:r.image_url,group:productGrids.get(category(r).key),pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
   if(p.pieces)p.stock=Math.floor(sharedStock/p.pieces);
   catalog.set(sku,p);showProduct(p);
   if(!quote&&validQty(saved[sku],p)&&fitsShared(sku,saved[sku],p))cart.set(sku,saved[sku]);
  }
- const jointGrid=el("joint-catalog");for(const card of Array.from(jointGrid.children).sort((a,b)=>Number(a.dataset.packSize)-Number(b.dataset.packSize)))jointGrid.append(card);
+ if (!order.has("products")) {
+  const jointGrid = el("joint-catalog");
+  for (const card of [...jointGrid.children].sort((a, b) => Number(a.dataset.packSize) - Number(b.dataset.packSize))) jointGrid.append(card);
+ }
  el("joint-status").textContent=el("joint-catalog").children.length?"Online checkout is being prepared.":"Joint protector listings are coming soon.";
  el("blade-status").textContent=el("blade-catalog").children.length?"Online checkout is being prepared.":"Chop saw blade listings are coming soon.";
- el("other-products").hidden=!el("other-catalog").children.length;
  el("inventory-status").textContent="Product categories — online checkout is not open yet.";
  save();render();
 }catch{
@@ -596,9 +668,25 @@ try{
 (function(){const form=document.getElementById("quote-form"),status=document.getElementById("quote-status"),button=document.getElementById("quote-submit");form.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;const d=new FormData(form);if(d.get("website"))return;const q={customer_name:String(d.get("customer_name")).trim(),company:String(d.get("company")).trim(),email:String(d.get("email")).trim(),phone:String(d.get("phone")).trim(),quantity:Number(d.get("quantity")),zip:String(d.get("zip")).trim(),comments:String(d.get("comments")).trim()};button.disabled=true;status.textContent="Submitting request…";try{const res=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/submit-quote",{method:"POST",headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"},body:JSON.stringify(q)});if(!res.ok)throw Error("Submission failed");form.reset();status.textContent="Thank you! Your quote request has been received. We will contact you using the email you provided.";}catch{status.textContent="Your request was not confirmed. Please try again or contact everdaydealhub@gmail.com.";}finally{button.disabled=false;}});})();
 </script><script>
 (function(){
-const views=["joint-protectors","chop-saw-blades","bulk-quote","cart"];
-function showShopView(scroll){const target=location.hash.slice(1);for(const id of views){document.getElementById(id).hidden=id!==target;}const joint=document.querySelector('.category-link[href="#joint-protectors"]');if(joint)joint.setAttribute("aria-expanded",String(target==="joint-protectors"));if(views.includes(target)&&scroll)requestAnimationFrame(()=>document.getElementById(target).scrollIntoView({block:"start"}));}
-window.addEventListener("hashchange",()=>showShopView(true));document.addEventListener("click",e=>{const link=e.target.closest("a[href^='#']");if(link&&link.hash===location.hash&&views.includes(link.hash.slice(1)))showShopView(true);});
+const fixedViews = ["joint-protectors", "chop-saw-blades", "bulk-quote", "cart"];
+function isShopView(id) {
+ return fixedViews.includes(id) || document.getElementById(id)?.hasAttribute("data-catalog-view");
+}
+function showShopView(scroll) {
+ const target = location.hash.slice(1);
+ const views = [...fixedViews.map(id => document.getElementById(id)), ...document.querySelectorAll("[data-catalog-view]")];
+ for (const view of views) view.hidden = view.id !== target;
+ for (const link of document.querySelectorAll(".category-link[aria-controls]")) {
+  link.setAttribute("aria-expanded", String(link.getAttribute("aria-controls") === target));
+ }
+ if (isShopView(target) && scroll) requestAnimationFrame(() => document.getElementById(target).scrollIntoView({block:"start"}));
+}
+window.addEventListener("hashchange", () => showShopView(true));
+window.addEventListener("catalog-views-ready", () => showShopView(location.hash.startsWith("#catalog-")));
+document.addEventListener("click", event => {
+ const link = event.target.closest("a[href^='#']");
+ if (link && link.hash === location.hash && isShopView(link.hash.slice(1))) showShopView(true);
+});
 const q=new URLSearchParams(location.search);if(!location.hash&&(q.has("order_received")||q.has("checkout_cancelled")))location.hash="cart";showShopView(true);
 })();
 </script><script>
