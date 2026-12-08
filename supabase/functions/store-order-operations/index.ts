@@ -1,3 +1,4 @@
+import {combineParcelRates,carrierParcel,MAX_PARCELS,orderDelivery} from "./parcel-plan.js";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 
 const origin = "https://shopcopessupply.com";
@@ -74,30 +75,24 @@ function labelEligible(order: any) {
         /^cs_live_/.test(order.stripe_session_id || "") && /^pi_/.test(order.stripe_payment_intent_id || "");
 }
 
-function collectRates(shipment: any) {
-    if (shipment.test !== false || !Array.isArray(shipment.rates)) {
-        throw new RequestError("The live carrier response was not verified.", 502);
-    }
-    return shipment.rates.flatMap((rate: any) => {
-        const cents = Math.round(Number(rate.amount) * 100);
-        if (rate.test !== false || !["UPS","USPS"].includes(rate.provider) || rate.currency !== "USD" ||
-            !shippoId.test(rate.object_id || "") || typeof rate.servicelevel?.name !== "string" ||
-            rate.amount == null || rate.amount === "" || !validAmount(cents)) return [];
-        return [{ id:rate.object_id, carrier:rate.provider, service:rate.provider + " " + rate.servicelevel.name, cents }];
-    }).sort((a: any,b: any) => a.cents - b.cents);
-}
-
 function validLabel(label: any, test: boolean) {
     return label.test === test && label.status === "SUCCESS" && shippoId.test(label.object_id || "") &&
         trackingId.test(label.tracking_number || "") && typeof label.label_url === "string" &&
         label.label_url.startsWith("https://");
 }
 
-async function createRateOffer(order: any, rawParcel: Record<string, unknown>, key: string) {
+async function createRateOffer(order: any, rawParcels: unknown, key: string) {
     if (!labelEligible(order) || order.packing_stage !== "ready" || order.label_state !== "not_created") {
         throw new RequestError("A verified paid order must be ready to ship and have no existing label.");
     }
-    const parcel = readParcel(rawParcel);
+    if (!Array.isArray(rawParcels) || !rawParcels.length || rawParcels.length > MAX_PARCELS) {
+        throw new RequestError("Enter measurements for one to eight parcels.",400);
+    }
+    const parcels = rawParcels.map(parcel => {
+        const p = readParcel(parcel);
+        return {length:Math.ceil(p.length*10)/10,width:Math.ceil(p.width*10)/10,
+            height:Math.ceil(p.height*10)/10,weight_oz:Math.ceil(p.weight_oz)};
+    });
     const details = order.shipping_details;
     const customer = details?.address;
     if (customer?.country !== "US" || !customer.line1 || !customer.city || !customer.state ||
@@ -110,29 +105,33 @@ async function createRateOffer(order: any, rawParcel: Record<string, unknown>, k
     if (sender.country !== "US" || !sender.street1 || !sender.city || !sender.state || !sender.zip) {
         throw new RequestError("A complete US shipping origin is required.",503);
     }
-    const shipment = await ship("shipments/",key,{
-        address_from:sender,
-        address_to:{name:details.name,street1:customer.line1,street2:customer.line2 || "",
-            city:customer.city,state:customer.state,zip:customer.postal_code,country:"US",email:order.customer_email || undefined},
-        parcels:[{length:String(parcel.length),width:String(parcel.width),height:String(parcel.height),
-            weight:String(parcel.weight_oz),distance_unit:"in",mass_unit:"oz"}],
-        async:false
-    });
-    const rates = collectRates(shipment);
-    if (!rates.length) throw new RequestError("Shippo returned no eligible UPS or USPS rates.");
-    const offer = { id:crypto.randomUUID(), created_at:date(), parcel, rates };
+    const lists = await Promise.all(parcels.map(async parcel => {
+        const shipment = await ship("shipments/",key,{
+            address_from:sender,
+            address_to:{name:details.name,street1:customer.line1,street2:customer.line2 || "",
+                city:customer.city,state:customer.state,zip:customer.postal_code,country:"US",email:order.customer_email || undefined},
+            parcels:[carrierParcel(parcel)],async:false
+        });
+        if(shipment.test !== false || !Array.isArray(shipment.rates)) throw new RequestError("Live rate response not verified.",502);
+        return shipment.rates;
+    }));
+    const rates = combineParcelRates(lists,false,order.shipping_cents)
+        .map(rate=>({...rate,id:rate.rate_id,service:rate.carrier+" "+rate.service}));
+    if (!rates.length) throw new RequestError("No UPS or USPS service covers all parcels within the shipping amount collected. Check packing or arrange revised shipping before buying postage.");
+    const offer = { id:crypto.randomUUID(), created_at:date(), parcel:{parcels}, rates };
     const updated = await patch("live_orders?id=eq." + order.id +
         "&status=eq.paid&fulfillment_state=eq.awaiting_shipment&packing_stage=eq.ready&label_state=eq.not_created",
         { label_offer:offer });
     if (updated.length !== 1) throw new RequestError("Order changed. Refresh and try again.");
-    return { id:offer.id,rates };
+    return { id:offer.id,rates:rates.map(({id,service,cents})=>({id,service,cents})) };
 }
 
-async function saveLabel(order: any, label: any, rate: any) {
+async function saveLabel(order: any, label: any, rate: any, parcels?: any[]) {
     const changed = await patch("live_orders?id=eq." + order.id + "&label_state=in.(creating,review)", {
         label_state:"created", label_transaction_id:label.object_id, label_url:label.label_url,
         tracking_number:label.tracking_number, fulfillment_postage_cents:rate.cents,
-        label_carrier:rate.carrier, label_service:rate.service, confirmed_package:order.label_offer.parcel
+        label_carrier:rate.carrier, label_service:rate.service, confirmed_package:order.label_offer.parcel,
+        ...(parcels ? {parcel_labels:parcels} : {})
     });
     if (changed.length !== 1) throw new RequestError("Label is in Shippo. Reconcile its transaction before trying again.");
     return { tracking_number:label.tracking_number };
@@ -146,29 +145,47 @@ async function buyLabel(order: any, request: any, key: string) {
         throw new RequestError("Confirm the package and refresh its carrier rates.");
     }
     if (order.label_state === "created") return { tracking_number:order.tracking_number };
+    if (!Array.isArray(rate.parcel_rates) || rate.parcel_rates.length !== offer.parcel.parcels.length ||
+        rate.parcel_rates.reduce((sum: number,p: any)=>sum+p.cents,0)!==rate.cents || rate.cents>order.shipping_cents) {
+        throw new RequestError("Refresh the rate for every parcel before purchasing.");
+    }
     const claimed = await patch("live_orders?id=eq." + order.id + "&status=eq.paid&inventory_state=eq.deducted" +
         "&packing_stage=eq.ready&fulfillment_state=eq.awaiting_shipment&label_state=eq.not_created&label_offer->>id=eq." + offer.id,
         { label_state:"creating", label_offer:{...offer,selected_rate:rate} });
     if (claimed.length !== 1) throw new RequestError("Label already attempted or the rates have changed. Refresh the order.");
-    let label: any;
+    const labels = [];
+    const path = "live_orders?id=eq." + order.id + "&label_state=eq.creating";
     try {
-        label = await ship("transactions/",key,{
-            rate:rate.id,label_file_type:"PDF_4x6",async:false,metadata:"copes-live-" + order.id
-        });
-        if (shippoId.test(label.object_id || "")) {
-            await patch("live_orders?id=eq." + order.id + "&label_state=eq.creating",
-                {label_transaction_id:label.object_id});
+        for (const [index,part] of rate.parcel_rates.entries()) {
+            const label = await ship("transactions/",key,{
+                rate:part.id,label_file_type:"PDF_4x6",async:false,metadata:"copes-live-"+order.id+"-"+(index+1)
+            });
+            if (!validLabel(label,false)) throw new RequestError("Shippo did not confirm parcel "+(index+1),502);
+            labels.push({label_transaction_id:label.object_id,tracking_number:label.tracking_number,
+                label_url:label.label_url,label_carrier:rate.carrier,cents:part.cents});
+            const saved = await patch(path,{parcel_labels:labels});
+            if (saved.length!==1) throw new RequestError("Could not record parcel "+(index+1),502);
         }
-        if (!validLabel(label,false)) throw Error();
     } catch {
-        await patch("live_orders?id=eq." + order.id + "&label_state=eq.creating",{label_state:"review"});
-        throw new RequestError("Label result is uncertain. Check the order in Shippo before retrying.",502);
+        await patch(path,{label_state:"review"});
+        throw new RequestError("Label purchase needs reconciliation. Inspect Shippo before retrying. Successfully recorded parcels: "+labels.length,502);
     }
-    return await saveLabel(claimed[0],label,rate);
+    const first=labels[0];
+    return await saveLabel(claimed[0],{object_id:first.label_transaction_id,label_url:first.label_url,
+        tracking_number:first.tracking_number},rate,labels);
 }
 
 async function recoverLabel(order: any,key: string) {
     const rate = order.label_offer?.selected_rate;
+    if (rate?.parcel_rates) {
+        const labels=order.parcel_labels;
+        if (!["review","creating"].includes(order.label_state) || labels?.length!==rate.parcel_rates.length) {
+            throw new RequestError("Review every parcel in Shippo before resolving this purchase.");
+        }
+        const first=labels[0];
+        return await saveLabel(order,{object_id:first.label_transaction_id,label_url:first.label_url,
+            tracking_number:first.tracking_number},rate,labels);
+    }
     if (!["creating","review"].includes(order.label_state) || !shippoId.test(order.label_transaction_id || "") || !rate) {
         throw new RequestError("No saved label transaction is available to recover.");
     }
@@ -194,6 +211,7 @@ async function tracking(order: any,key: string) {
 }
 
 async function refundLabel(order: any,key: string) {
+    if (order.parcel_labels?.length>1) throw new RequestError("Request unused-label refunds individually in Shippo for this order.");
     if ((!labelEligible(order) && !(order.status === "refunded" && order.fulfillment_state === "awaiting_shipment")) ||
         order.label_state !== "created" || order.label_refund_status ||
         !shippoId.test(order.label_transaction_id || "")) {
@@ -228,12 +246,16 @@ async function batchLabels(ids: unknown, mode: string) {
     const test = mode === "test";
     const table = test ? "sandbox_orders" : "live_orders";
     const orders = await rows(table + "?id=in.(" + ids.join(",") + ")&label_state=eq.created" +
-        (test ? "" : "&label_refund_status=is.null") + "&select=id,label_transaction_id,tracking_number");
+        (test ? "" : "&label_refund_status=is.null") + "&select=id,label_transaction_id,tracking_number" + (test ? "" : ",parcel_labels"));
     if (orders.length !== ids.length) throw new RequestError("One or more labels are unavailable.");
     const key = shippoKey(mode);
     const pdf = await PDFDocument.create();
-    for (const id of ids) {
-        const order = orders.find((o: any) => o.id === id);
+    const labels = ids.flatMap(id=>{
+        const order=orders.find((o:any)=>o.id===id);
+        return order.parcel_labels?.length ? order.parcel_labels : [order];
+    });
+    if(labels.length>20)throw new RequestError("Choose orders totaling no more than 20 labels.");
+    for (const order of labels) {
         if (!shippoId.test(order.label_transaction_id || "")) throw new RequestError("Invalid label transaction.");
         const label = await ship("transactions/" + order.label_transaction_id + "/",key);
         if (!validLabel(label,test) || label.object_id !== order.label_transaction_id || label.tracking_number !== order.tracking_number) {
@@ -380,14 +402,13 @@ async function synchronize() {
     if (payment.length && !paymentTasks.length) warnings++;
     const trackingTasks = shippo.startsWith("shippo_live_") ? shipments.map((o: any) => run(async () => {
         await patch("live_orders?id=eq." + o.id,{tracking_checked_at:date()});
-        const result = await tracking(o,shippo);
-        if (!result?.status) return 0;
-        const values: Record<string, unknown> = { shipment_tracking_status:result.status };
-        if (result.status === "DELIVERED") {
-            const eventTime = Date.parse(result.status_date || "");
-            values.delivered_at = Number.isFinite(eventTime) && eventTime <= Date.now() &&
-                eventTime >= Date.parse(o.created_at) ? new Date(eventTime).toISOString() : date();
-        }
+        const parcels=o.parcel_labels?.length?o.parcel_labels:[o];
+        const results=await Promise.all(parcels.map((parcel:any)=>tracking(parcel,shippo)));
+        if (results.some(scan=>!scan?.status)) return 0;
+        const complete=results.every(scan=>scan.status==="DELIVERED");
+        const values: Record<string, unknown> = { shipment_tracking_status:complete?"DELIVERED":
+            parcels.length===1?results[0].status:results.filter(scan=>scan.status==="DELIVERED").length+"/"+parcels.length+" DELIVERED" };
+        if (complete) values.delivered_at=orderDelivery(results,o.created_at);
         return (await patch("live_orders?id=eq." + o.id + "&status=eq.paid&delivered_at=is.null&fulfillment_state=eq.shipped",
             values)).length;
     })) : [];
@@ -447,7 +468,7 @@ Deno.serve(async request => {
         if (Deno.env.get("LIVE_CHECKOUT_RELEASE") !== "approved") {
             return json({error:"Live fulfillment is awaiting approval."},503);
         }
-        if (input.action === "rates") return json(await createRateOffer(order,input.package,key));
+        if (input.action === "rates") return json(await createRateOffer(order,input.packages || [input.package],key));
         return json(await buyLabel(order,input,key));
     } catch (error) {
         if (error instanceof RequestError) return json({error:error.message},error.status);

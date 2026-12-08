@@ -34,7 +34,7 @@ function labelSelection(id, mode) {
     const orderFields = [
         "id","created_at","paid_at","status","items","inventory_state","fulfillment_state","packing_stage",
         "subtotal_cents","shipping_cents","tax_cents","customer_email","shipping_details","shipping_service",
-        "shipping_quote","label_state","label_transaction_id","label_refund_status","tracking_number",
+        "shipping_quote","parcel_labels","label_state","label_transaction_id","label_refund_status","tracking_number",
         "delivered_at","shipped_at","shipment_email_status","confirmation_status","confirmed_package","label_carrier","label_service","shipment_tracking_status"
     ].join(",");
     let ownerOrders = [];
@@ -140,46 +140,83 @@ function labelSelection(id, mode) {
     }
 
     function packageControls(card, order) {
-        const packageForm = element("fieldset");
-        const row = element("div");
-        row.className = "order-columns";
-        packageForm.className = "order-package";
-        packageForm.append(element("legend","Confirm packed parcel"), row);
-        const parcel = order.confirmed_package || order.shipping_quote?.package || {};
-        const inputs = {};
-        const results = element("div");
-        const feedback = element("p");
+        const form=element("fieldset");
+        form.className="order-package";
+        const root=element("div"), results=element("div"), feedback=element("p");
         feedback.setAttribute("role","status");
-        for (const [name, label, max] of [["length","Length (in)",108],["width","Width (in)",108],
-            ["height","Height (in)",108],["weight_oz","Weight (oz)",2400]]) {
-            const wrapper = element("label",label);
-            const input = element("input");
-            Object.assign(input, {type:"number", min:name === "weight_oz" ? "0.16" : "0.1",
-                max:String(max), step:"any", required:true, value:parcel[name] ?? ""});
-            inputs[name] = input;
-            input.oninput = () => results.replaceChildren();
-            wrapper.append(input);
-            row.append(wrapper);
-        }
-        actionButton(packageForm,"Get Rates for This Package",async () => {
-            if (!Object.values(inputs).every(input => input.reportValidity())) return;
-            results.replaceChildren();
-            const data = Object.fromEntries(Object.entries(inputs).map(([key,input]) => [key,Number(input.value)]));
-            const offer = await ownerAction("store-order-operations", { action:"rates", id:order.id, package:data });
-            if (Object.keys(data).some(key => data[key] !== Number(inputs[key].value))) return;
-            feedback.textContent = "Customer selected " + order.shipping_service + ". Postage is charged to the store.";
-            for (const rate of offer.rates) {
-                actionButton(results,"Buy " + rate.service + " • " + money(rate.cents),async () => {
-                    if (!confirm("Confirm this packed parcel and purchase " + rate.service + " postage for " + money(rate.cents) + "?")) return;
-                    const label = await ownerAction("store-order-operations",
-                        { action:"buy", id:order.id, offer:offer.id, rate_id:rate.id });
+        const initial=order.confirmed_package || order.shipping_quote?.package || {};
+        const parcels=initial.parcels || [initial];
+        let revision=0;
+        let profiles=[];
+        form.append(element("legend","Confirm packed parcels"),
+            element("p","Confirm each parcel's outside dimensions and total packed weight. Postage above the amount collected is blocked."),root);
+        const invalidate=()=>{revision++;results.replaceChildren();};
+        const appendParcel=(parcel={})=>{
+            const row=element("fieldset"), fields=element("div");
+            row.className="order-package";
+            fields.className="order-columns";
+            row.append(element("legend","Parcel"), fields);
+            const inputs={};
+            const profile=element("select"), profileLabel=element("label","Saved package");
+            profile.append(new Option("Custom dimensions",""));
+            for(const p of profiles)profile.append(new Option(p.name,p.id));
+            profileLabel.append(profile);
+            fields.append(profileLabel);
+            profile.onchange=()=>{
+                const p=profiles.find(p=>p.id===profile.value);
+                if(p){inputs.length.value=p.length_in;inputs.width.value=p.width_in;inputs.height.value=p.height_in;}
+                invalidate();
+            };
+            for(const [key,label,max] of [["length","Length (in)",108],["width","Width (in)",108],
+                ["height","Height (in)",108],["weight_oz","Total packed weight (oz)",2400]]) {
+                const wrapper=element("label",label), input=element("input");
+                Object.assign(input,{name:key,type:"number",min:key==="weight_oz"?"0.16":"0.1",
+                    max:String(max),step:"any",required:true,value:parcel[key]??""});
+                inputs[key]=input;
+                input.oninput=invalidate;
+                wrapper.append(input);
+                fields.append(wrapper);
+            }
+            profile.value=parcel.box_id||"";
+            actionButton(row,"Remove Parcel",()=>{
+                if(root.children.length===1)throw Error("Keep at least one parcel.");
+                row.remove();invalidate();
+            },feedback);
+            root.append(row);
+        };
+        for(const p of parcels)appendParcel(p);
+        pageOwnerRows("shipping_boxes","id,name,length_in,width_in,height_in","id").then(rows=>{
+            profiles=rows;
+            for(const [i,select] of [...root.querySelectorAll("select")].entries()){
+                for(const p of profiles)select.append(new Option(p.name,p.id));
+                if(!select.value)select.value=parcels[i]?.box_id||"";
+            }
+        }).catch(()=>{feedback.textContent="Saved profiles unavailable. Enter measurements directly.";});
+        actionButton(form,"Add Parcel",()=>{
+            if(root.children.length>=8)throw Error("Up to eight parcels are supported.");
+            appendParcel();invalidate();
+        },feedback);
+        actionButton(form,"Get Rates for All Parcels",async()=>{
+            const fields=[...root.querySelectorAll("input")];
+            if(!fields.every(input=>input.reportValidity()))return;
+            invalidate();
+            const generation=revision;
+            const packages=[...root.children].map(row=>Object.fromEntries([...row.querySelectorAll("input")]
+                .map(input=>[input.name,Number(input.value)])));
+            const offer=await ownerAction("store-order-operations",{action:"rates",id:order.id,packages});
+            if(generation!==revision)return;
+            feedback.textContent="Customer paid "+money(order.shipping_cents)+" for shipping.";
+            for(const rate of offer.rates){
+                actionButton(results,"Buy "+packages.length+" label(s) · "+rate.service+" · "+money(rate.cents),async()=>{
+                    if(generation!==revision||!confirm("Buy postage for all "+packages.length+" confirmed parcels for "+money(rate.cents)+"?"))return;
+                    await ownerAction("store-order-operations",{action:"buy",id:order.id,offer:offer.id,rate_id:rate.id});
                     await loadOrders();
-                    el("liveOrderActionStatus").textContent = "Label created. Tracking " + label.tracking_number;
+                    el("liveOrderActionStatus").textContent="Labels created for "+packages.length+" parcel(s).";
                 },feedback);
             }
         },feedback);
-        packageForm.append(feedback,results);
-        card.append(packageForm);
+        form.append(feedback,results);
+        card.append(form);
     }
 
     function orderCard(order) {
@@ -196,7 +233,8 @@ function labelSelection(id, mode) {
             order.shipping_service ? "Customer selected " + order.shipping_service : "",
             order.label_service ? "Purchased postage: " + order.label_service : "",
             order.shipment_tracking_status ? "Carrier status: " + order.shipment_tracking_status : "",
-            order.tracking_number ? "Tracking " + order.tracking_number : "",
+            order.parcel_labels?.length ? "Tracking " + order.parcel_labels.map(p=>p.tracking_number).join(", ") :
+                order.tracking_number ? "Tracking " + order.tracking_number : "",
             order.label_refund_status ? "Label refund: " + order.label_refund_status : "",
             order.delivered_at ? "Delivered " + stamp.format(new Date(order.delivered_at)) : "",
             order.paid_at ? "Order email: " + order.confirmation_status + " • Shipping email: " + order.shipment_email_status : ""
@@ -233,7 +271,7 @@ function labelSelection(id, mode) {
         }
         if (order.label_state === "creating" || order.label_state === "review") {
             card.append(element("p","Label purchase requires review. Check Shippo before attempting postage again."));
-            if (order.label_transaction_id) actionButton(card,"Recover Label",async () => {
+            if (order.label_transaction_id || order.parcel_labels?.length) actionButton(card,"Recover Label",async () => {
                 await ownerAction("store-order-operations",{action:"recover", id:order.id});
                 await loadOrders();
             });
@@ -248,7 +286,7 @@ function labelSelection(id, mode) {
                     await loadOrders();
                 });
             }
-            if (order.fulfillment_state === "awaiting_shipment" && ["paid","refunded"].includes(order.status)) {
+            if (order.fulfillment_state === "awaiting_shipment" && ["paid","refunded"].includes(order.status) && (order.parcel_labels?.length||0)<2) {
                 actionButton(card,"Request Unused Label Refund",async () => {
                     if (!confirm("Request a refund for this unused label? Stop using it once the request is submitted.")) return;
                     await ownerAction("store-order-operations",{action:"refund_label",id:order.id});
@@ -392,6 +430,23 @@ function labelSelection(id, mode) {
         setTimeout(() => URL.revokeObjectURL(url),60000);
     }
 
+    el("mixedParcelTest").onsubmit = async event => {
+        event.preventDefault();
+        const form=event.currentTarget, button=form.querySelector("button"), result=el("mixedParcelResult");
+        button.disabled=true;
+        result.textContent="Calculating test parcels…";
+        try{
+            const cart=JSON.parse(localStorage.getItem("copes-cart-v2")||"{}");
+            const items=Object.entries(cart).map(([sku,quantity])=>({sku,quantity}));
+            const address={...Object.fromEntries(new FormData(form)),country:"US"};
+            const data=await ownerAction("live-shipping-rates",{items,address,test:true});
+            if(data.test!==true)throw Error("Shippo test mode could not be verified.");
+            result.replaceChildren(element("h3",data.parcels.length+" test parcel(s)"));
+            for(const p of data.parcels)result.append(element("p",p.length+" × "+p.width+" × "+p.height+" in • "+p.weight_oz+" oz"));
+            for(const r of data.rates)result.append(element("p",r.carrier+" "+r.service+" • "+money(r.cents)+" total for every parcel"));
+        }catch(error){result.textContent=error.message;}
+        finally{button.disabled=false;}
+    };
     el("liveOrdersRefresh").onclick = loadOrders;
     el("liveSearchButton").onclick = drawOrders;
     el("liveFilter").onchange = drawOrders;

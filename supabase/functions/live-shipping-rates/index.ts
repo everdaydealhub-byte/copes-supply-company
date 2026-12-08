@@ -1,3 +1,4 @@
+import {planParcels,combineParcelRates,carrierParcel} from "./parcel-plan.js";
 const origin="https://shopcopessupply.com";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const out=(d:unknown,status=200)=>new Response(JSON.stringify(d),{status,headers});
@@ -8,12 +9,20 @@ try{
 const base=Deno.env.get("SUPABASE_URL")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const h={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"};
 const read=async(path:string)=>{const r=await fetch(base+"/rest/v1/"+path,{headers:h});if(!r.ok)throw Error("Database read failed");return await r.json();};
-const gate=await read("live_checkout_gate?id=eq.true&select=enabled");
-if(gate.length!==1||gate[0].enabled!==true)return out({error:"Store checkout is not open yet."},503);
-if(!Deno.env.get("SHIPPO_LIVE_API_KEY")?.startsWith("shippo_live_")||Deno.env.get("LIVE_CHECKOUT_RELEASE")!=="approved")return out({error:"Live shipping and checkout approval required."},503);
-const stripe=(Deno.env.get("STRIPE_LIVE_SECRET_KEY")||"").trim();
-if(!/^(sk|rk)_live_/.test(stripe)||!Deno.env.get("STRIPE_LIVE_WEBHOOK_SECRET")?.startsWith("whsec_"))return out({error:"Payment configuration unavailable."},503);
-const raw=await req.text();if(raw.length>20000)return out({error:"Cart too large"},413);const input=JSON.parse(raw);
+const raw=await req.text();if(raw.length>20000)return out({error:"Cart too large"},413);
+const input=JSON.parse(raw),test=input.test===true;
+if(test){
+ const a=await fetch(base+"/auth/v1/user",{headers:{apikey:Deno.env.get("SUPABASE_ANON_KEY")!,Authorization:req.headers.get("authorization")||""}});
+ if(!a.ok||(await a.json()).id!=="a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4")return out({error:"Owner sign-in required"},403);
+}else{
+ const gate=await read("live_checkout_gate?id=eq.true&select=enabled");
+ if(gate.length!==1||gate[0].enabled!==true)return out({error:"Store checkout is not open yet."},503);
+ if(Deno.env.get("LIVE_CHECKOUT_RELEASE")!=="approved")return out({error:"Live shipping and checkout approval required."},503);
+ const stripe=(Deno.env.get("STRIPE_LIVE_SECRET_KEY")||"").trim();
+ if(!/^(sk|rk)_live_/.test(stripe)||!Deno.env.get("STRIPE_LIVE_WEBHOOK_SECRET")?.startsWith("whsec_"))return out({error:"Payment configuration unavailable."},503);
+}
+const token=(Deno.env.get(test?"SHIPPO_TEST_API_KEY":"SHIPPO_LIVE_API_KEY")||"").trim();
+if(!token.startsWith(test?"shippo_test_":"shippo_live_"))return out({error:"Shippo key is not configured."},503);
  const requested=input.items;
  if(!Array.isArray(requested)||requested.length<1||requested.length>40)return out({error:"Add items to cart first"},400);
  const products=await read("products?active=eq.true&out_of_stock=eq.false&select=sku,name,category,description,price,stock_quantity,packed_weight_oz,box_length_in,box_width_in,box_height_in,bagged_weight_oz");
@@ -45,19 +54,25 @@ const a=input.address;
 if(!a||a.country!=="US")return out({error:"US shipping only"},400);
 const address:any={country:"US"};for(const k of ["name","line1","line2","city","state","postal_code"]){const v=a[k];if(typeof v!=="string"||v.length>150||(!v.trim()&&k!=="line2"))return out({error:"Complete shipping address required"},400);address[k]=v.trim();}
 address.state=address.state.toUpperCase();if(!/^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/.test(address.state)||!/^\d{5}(-\d{4})?$/.test(address.postal_code))return out({error:"Invalid US state or ZIP"},400);
-const measured=(v:any)=>v!==null&&v!==undefined&&Number.isFinite(Number(v))&&Number(v)>0;
-let parcel:any=null;
-// Single selling unit uses its measured outer package. Combined protectors require independently measured bagged weight and box capacity; do not extrapolate from packed weights.
-if(items.length===1&&items[0].quantity===1){const p=products.find((x:any)=>x.sku===items[0].sku);if([p.packed_weight_oz,p.box_length_in,p.box_width_in,p.box_height_in].every(measured))parcel={length:Number(p.box_length_in),width:Number(p.box_width_in),height:Number(p.box_height_in),weight_oz:Number(p.packed_weight_oz)};}
-if(!parcel&&items.every(i=>i.pieces_per_pack>0)){const boxes=await read("shipping_boxes?select=*");const bagged=items.reduce((sum,i)=>{const p=products.find((x:any)=>x.sku===i.sku);return sum+(measured(p.bagged_weight_oz)?Number(p.bagged_weight_oz)*i.quantity:NaN);},0);if(Number.isFinite(bagged)){const b=boxes.filter((x:any)=>pieces<=x.protector_capacity&&bagged+Number(x.empty_oz)<=Number(x.max_packed_oz)).sort((a:any,b:any)=>a.length_in*a.width_in*a.height_in-b.length_in*b.width_in*b.height_in)[0];if(b)parcel={length:Number(b.length_in),width:Number(b.width_in),height:Number(b.height_in),weight_oz:bagged+Number(b.empty_oz),box_id:b.id};}}
-if(!parcel||![parcel.length,parcel.width,parcel.height,parcel.weight_oz].every(measured)||Math.max(parcel.length,parcel.width,parcel.height)>108||parcel.weight_oz>2400)return out({error:"No verified package fits this cart. Please request a shipping quote."},409);
-const token=(Deno.env.get("SHIPPO_LIVE_API_KEY")||"").trim();
-const senderRaw=Deno.env.get("LIVE_SHIPPING_SENDER_JSON");if(!senderRaw)return out({error:"Shipping origin not configured"},503);const sender=JSON.parse(senderRaw);if(sender.country!=="US"||sender.zip!=="37166"||!sender.street1||!sender.name||!sender.city||!sender.state)return out({error:"Shipping origin not verified"},503);
-const response=await fetch("https://api.goshippo.com/shipments/",{method:"POST",headers:{Authorization:"ShippoToken "+token,"Content-Type":"application/json"},body:JSON.stringify({address_from:sender,address_to:{name:address.name,street1:address.line1,street2:address.line2,city:address.city,state:address.state,zip:address.postal_code,country:"US"},parcels:[{length:String(parcel.length),width:String(parcel.width),height:String(parcel.height),weight:String(parcel.weight_oz),distance_unit:"in",mass_unit:"oz"}],async:false}),signal:AbortSignal.timeout(20000)});
-if(!response.ok)return out({error:"Carrier rates unavailable"},502);const shipment=await response.json();if(shipment.test!==false||!Array.isArray(shipment.rates))return out({error:"Live carrier response not verified"},502);
-const rates=shipment.rates.filter((r:any)=>r.test===false&&["UPS","USPS"].includes(r.provider)&&r.currency==="USD"&&typeof r.object_id==="string"&&typeof r.servicelevel?.name==="string"&&Number.isFinite(Number(r.amount))&&Number(r.amount)>=0&&Number(r.amount)<=10000).map((r:any)=>({carrier:r.provider,service:r.servicelevel.name,cents:Math.round(Number(r.amount)*100),rate_id:r.object_id})).sort((a:any,b:any)=>a.cents-b.cents);
-if(!rates.length)return out({error:"No verified live UPS or USPS rates available"},409);
+let parcels;
+try{parcels=planParcels(items,products,await read("shipping_boxes?select=*"));}
+catch(error){return out({error:String((error as Error).message)},409);}
+const senderRaw=Deno.env.get("LIVE_SHIPPING_SENDER_JSON");
+const sender=senderRaw?JSON.parse(senderRaw):test?{name:"Cope's Supply Company",city:"Smithville",state:"TN",zip:"37166",country:"US"}:null;
+if(!sender||sender.country!=="US"||sender.zip!=="37166"||(!test&&!sender.street1)||!sender.name||!sender.city||!sender.state)return out({error:"Shipping origin not verified"},503);
+const list=await Promise.all(parcels.map(async parcel=>{
+ const response=await fetch("https://api.goshippo.com/shipments/",{method:"POST",headers:{Authorization:"ShippoToken "+token,"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},body:JSON.stringify({address_from:sender,address_to:{name:address.name,street1:address.line1,street2:address.line2,city:address.city,state:address.state,zip:address.postal_code,country:"US"},parcels:[carrierParcel(parcel)],async:false}),signal:AbortSignal.timeout(20000)});
+ if(!response.ok)throw Error("Carrier quote unavailable");
+ const shipment=await response.json();
+ if(shipment.test!==test||!Array.isArray(shipment.rates))throw Error("Carrier mode mismatch");
+ return shipment.rates;
+}));
+const rates=combineParcelRates(list,test);
+if(!rates.length)return out({error:"No UPS or USPS service returned a rate for every parcel. Please request a shipping quote."},409);
+const publicRates=rates.map(({carrier,service,cents,rate_id})=>({carrier,service,cents,rate_id}));
+if(test)return out({test:true,parcels,rates:publicRates});
+const parcel={parcels};
 const id=crypto.randomUUID();const save=await fetch(base+"/rest/v1/live_shipping_quotes",{method:"POST",headers:h,body:JSON.stringify({id,cart_fingerprint:fingerprint,address,package:parcel,rates})});if(!save.ok)return out({error:"Could not save shipping quote"},503);
-return out({quote_id:id,rates});
+return out({quote_id:id,rates:publicRates,parcel_count:parcels.length});
 }catch{console.error("Live shipping rate request failed");return out({error:"Shipping rates unavailable"},503);}
 });
