@@ -1,6 +1,12 @@
 (() => {
     "use strict";
     const messages={
+"Concrete Equipment Maintenance & Tips":"Mantenimiento y consejos para equipo de concreto",
+"Practical maintenance, repair walkthroughs, and product demonstrations for concrete crews.":"Consejos prácticos de mantenimiento, guías de reparación y demostraciones de productos para cuadrillas de concreto.",
+"Visit Our YouTube Channel":"Visita nuestro canal de YouTube",
+"Maintenance":"Mantenimiento",
+"Repair":"Reparación",
+"Product demonstration":"Demostración de producto",
   "Bulk concrete joint protectors – $0.10 each. Minimum purchase of 500 pieces ($50.00 before tax). Order any quantity of 500 pieces or more.": "Protectores de juntas para concreto al mayoreo – $0.10 cada uno. Compra mínima de 500 piezas ($50.00 antes de impuestos). Pide 500 piezas o más.",
   "joint protectors  – $0.9 each. Minimum purchase of 1000 pieces  ($89.99 before tax).  Order any quantity of 1000 pieces or more.": "Protectores de juntas – $0.9 cada uno. Compra mínima de 1000 piezas ($89.99 antes de impuestos). Pide 1000 piezas o más.",
   "Product": "Producto",

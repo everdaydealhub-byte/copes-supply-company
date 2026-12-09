@@ -190,7 +190,12 @@ footer {
 .checkout-return { margin:16px auto; max-width:70ch; padding:0 16px; }
 .checkout-return a { color:#83c8ff; }
 </style>
-<style>.site-language{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;flex-wrap:wrap;padding:.3rem;color:#f5f8ff}.site-language select{font:inherit;width:auto;min-height:44px;padding:.35rem .6rem;border:1px solid #527398;border-radius:6px;background:#192332;color:#fff}</style></head>
+<style>.site-language{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;flex-wrap:wrap;padding:.3rem;color:#f5f8ff}.site-language select{font:inherit;width:auto;min-height:44px;padding:.35rem .6rem;border:1px solid #527398;border-radius:6px;background:#192332;color:#fff}</style><style>
+#maintenance-videos {list-style:none;padding:0;margin:24px 0 0;text-align:left}
+#maintenance-videos[hidden],#maintenance-channel[hidden] {display:none}
+#maintenance-videos a {display:flex;min-height:48px;align-items:center;color:#83c8ff;overflow-wrap:anywhere}
+#maintenance-tips .subtitle {max-width:58ch;margin-left:auto;margin-right:auto}
+</style></head>
 <body>
 
 <nav>
@@ -361,6 +366,13 @@ footer {
 </div>
 </section>
 
+<section id="maintenance-tips" aria-labelledby="maintenance-heading">
+  <h2 id="maintenance-heading">Concrete Equipment Maintenance &amp; Tips</h2>
+  <p class="subtitle">Practical maintenance, repair walkthroughs, and product demonstrations for concrete crews.</p>
+  <a id="maintenance-channel" class="button" hidden target="_blank" rel="noopener noreferrer">Visit Our YouTube Channel</a>
+  <ul id="maintenance-videos" class="grid" hidden></ul>
+</section>
+
 <section id="about">
   <h2>About Cope's Supply Company</h2>
 
@@ -429,7 +441,8 @@ footer {
   <p>&copy; 2026 Cope's Supply Company.</p>
 </footer>
 
-<script src="store-language.js"></script>
+<script src="store-language.js?v=maintenance-1"></script>
+<script type="module" src="maintenance-videos.mjs"></script>
 <script src="catalog-display-order.js"></script>
 <script>
 (async function(){
