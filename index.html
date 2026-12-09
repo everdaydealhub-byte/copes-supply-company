@@ -5,6 +5,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cope's Supply Company | Concrete Tools & Equipment Supplies</title>
+<link rel="canonical" href="https://shopcopessupply.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cope&#39;s Supply Company">
+<meta property="og:title" content="Cope&#39;s Supply Company">
+<meta property="og:description" content="Concrete finishing tools, blades, joint protectors, and equipment replacement parts from Cope’s Supply Company.">
+<meta property="og:url" content="https://shopcopessupply.com/">
+<meta property="og:image" content="https://shopcopessupply.com/icon-512.png">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Cope&#39;s Supply Company">
+<meta name="twitter:description" content="Concrete finishing tools, blades, joint protectors, and equipment replacement parts from Cope’s Supply Company.">
+<meta name="twitter:image" content="https://shopcopessupply.com/icon-512.png">
 <meta name="description" content="Cope's Supply Company specializes in concrete finishing tools, power trowel blades, early-entry saw blades, joint protectors and equipment replacement parts.">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png?v=3">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=3">
@@ -232,7 +244,7 @@ footer {
   html{scroll-padding-top:68px}
   #store-nav.is-mobile{
     position:sticky;top:0;z-index:35;display:grid;
-    grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+    grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;
     justify-content:stretch;gap:8px;padding:6px 12px;
     border-bottom:1px solid #294768;
   }
@@ -261,7 +273,7 @@ footer {
   #mobile-nav-links a:last-child{border-bottom:0}
   #store-nav :focus-visible{outline:2px solid #83c8ff;outline-offset:2px}
 }
-</style></head>
+</style><link rel="stylesheet" href="store-share.css"></head>
 <body>
 
 <nav id="store-nav">
@@ -273,11 +285,12 @@ footer {
   <a href="#categories">Shop</a>
   <a href="#chop-saw-blades">Chop Saw Blades</a>
   <a id="store-nav-cart" href="#cart">Cart (<span id="cart-count">0</span>)</a>
+  <button type="button" id="share-website" class="store-share-button" aria-label="Share Website"><span class="store-share-icon" aria-hidden="true">↗</span><span class="store-share-label">Share</span></button>
   <a href="reviews.html">Customer Reviews</a>
   <a href="#about">About Us</a>
   <a href="#support">Customer Support</a>
   <a href="support.html">Ask a Concrete Professional</a>
-<label class="site-language"><span>English / Español</span><select id="store-language" aria-label="English / Español"><option value="en" lang="en">English</option><option value="es-MX" lang="es-MX">Español (México)</option></select></label></nav>
+<label class="site-language"><span>English / Español</span><select id="store-language" aria-label="English / Español"><option value="en" lang="en">English</option><option value="es-MX" lang="es-MX">Español</option></select></label></nav>
 <div id="cart-toast" class="cart-toast" role="status" aria-atomic="true"></div>
 <p id="checkout-return" class="checkout-return" hidden><span id="checkout-return-message" role="status"></span> <a href="#cart">View Cart</a></p>
 
@@ -521,7 +534,7 @@ footer {
   <p>&copy; 2026 Cope's Supply Company.</p>
 </footer>
 
-<script src="store-language.js?v=support-1"></script>
+<script src="store-language.js?v=share-1"></script>
 <script>
 (() => {
  const nav=document.getElementById("store-nav");
@@ -555,7 +568,7 @@ footer {
  }
  toggle.addEventListener("click",()=>setOpen(menu.hidden));
  nav.addEventListener("click",event=>{
-  if(!menu.hidden&&event.target.closest("a"))setOpen(false,menu.contains(document.activeElement));
+  if(!menu.hidden&&event.target.closest("a, #share-website"))setOpen(false,menu.contains(document.activeElement));
  });
  nav.addEventListener("change",()=>setOpen(false));
  document.addEventListener("keydown",event=>{
@@ -822,5 +835,5 @@ showShopView(true);
 })();
 </script><script>
 (async()=>{try{const base="https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":"No reviews yet";}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
-</script></body>
+</script><script type="module" src="store-share.mjs"></script></body>
 </html>

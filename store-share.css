@@ -1,0 +1,20 @@
+.store-share-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border:1px solid #45698f;border-radius:8px;background:#142439;color:#f5f8ff;font:inherit;font-weight:bold;padding:7px 12px;cursor:pointer}
+#share-website{align-self:center}
+.store-share-button:hover,.store-share-button:focus-visible{border-color:#83c8ff}
+.store-share-icon{font-size:1.35rem;line-height:1}
+.share-product{width:auto;margin-top:12px}
+.store-share-dialog{box-sizing:border-box;width:min(92vw,430px);max-width:92vw;background:#121f30;color:#f5f8ff;border:1px solid #45698f;border-radius:14px;padding:18px;font:16px/1.4 system-ui}
+.store-share-dialog::backdrop{background:#000a}
+.store-share-dialog h2{margin:0 0 14px;font-size:1.3rem}
+.store-share-dialog label{display:block;margin:0}
+.store-share-dialog input{display:block;box-sizing:border-box;width:100%;margin:6px 0 12px;padding:10px;border:1px solid #56789e;border-radius:6px;background:#0c1119;color:white;font:inherit}
+.store-share-actions{display:flex;flex-wrap:wrap;gap:8px}
+.store-share-actions button{width:auto;margin:0;min-height:44px;padding:7px 12px;border:1px solid #5981aa;border-radius:7px;background:#183957;color:white;font:inherit;cursor:pointer}
+.store-share-dialog p{margin:8px 0 0}
+.store-share-dialog p:empty{display:none}
+@media(max-width:760px){
+ #store-nav.is-mobile{gap:6px;padding-inline:8px}
+ #share-website{padding:0;width:44px}
+ #share-website .store-share-label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+ #store-nav.is-mobile .site-language select{max-width:116px}
+}
