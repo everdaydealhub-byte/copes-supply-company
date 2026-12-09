@@ -1,6 +1,7 @@
 (() => {
     "use strict";
     const messages={
+    "Ask a Concrete Professional":"Consulta a un profesional del concreto",
 "Concrete Equipment Maintenance & Tips":"Mantenimiento y consejos para equipo de concreto",
 "Practical maintenance, repair walkthroughs, and product demonstrations for concrete crews.":"Consejos prácticos de mantenimiento, guías de reparación y demostraciones de productos para cuadrillas de concreto.",
 "Visit Our YouTube Channel":"Visita nuestro canal de YouTube",

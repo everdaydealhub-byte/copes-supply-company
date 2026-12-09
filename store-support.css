@@ -1,0 +1,14 @@
+[hidden]{display:none!important}
+.support-panel{background:#121d2c;border:1px solid #345071;border-radius:14px;padding:clamp(16px,4vw,30px);margin:24px auto;text-align:left}
+.support-panel h2,.support-panel h3{color:#95ceff}
+.support-panel form{display:grid;gap:14px}
+.support-panel label{display:grid;gap:6px}
+.support-panel input:not([type=checkbox]),.support-panel textarea,.support-panel select{width:100%;font:inherit;color:#f5f8ff;background:#0d1726;border:1px solid #526b88;border-radius:8px;padding:11px}
+.support-panel button{justify-self:start;min-height:44px;background:#177cca;color:white;font:inherit;font-weight:700;border:0;border-radius:8px;padding:10px 15px;cursor:pointer}
+.support-panel button:disabled{opacity:.55;cursor:wait}
+.support-panel a{color:#9ed2ff;overflow-wrap:anywhere}
+.support-panel p{white-space:pre-wrap;overflow-wrap:anywhere}
+.support-list article{border-top:1px solid #345071;padding:14px 0}
+.support-honeypot{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.support-photos{display:flex;flex-wrap:wrap;gap:12px}.support-photos img{width:min(100%,260px);height:auto;object-fit:contain}
+.support-actions{display:flex;flex-wrap:wrap;gap:8px}
