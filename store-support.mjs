@@ -1,4 +1,5 @@
 const api="https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/store-support";
+const maxPhotos=10;
 const key="sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9";
 const language=document.documentElement.lang==="es-MX"?"es-MX":"en";
 const t=(en,es)=>language==="es-MX"?es:en;
@@ -44,7 +45,7 @@ function errorText(error){
         rate_limited:t("Too many recent requests. Please try again in an hour.","Hay demasiadas solicitudes recientes. Intenta nuevamente en una hora."),
         too_large:t("Photos are too large. Choose smaller photos.","Las fotos son demasiado grandes. Elige archivos más pequeños."),
         not_found:t("This support link is unavailable.","Este enlace de atención no está disponible."),
-        photo:t("Choose up to two JPG, PNG, or WebP photos (15 MB or less each).","Elige hasta dos fotos JPG, PNG o WebP de 15 MB o menos cada una.")
+        photo:t("Choose up to 10 JPG, PNG, or WebP photos (15 MB or less each).","Elige hasta 10 fotos JPG, PNG o WebP de 15 MB o menos cada una.")
     };
     return messages[error?.message]||t("Support is temporarily unavailable. Try again later.","El servicio de atención no está disponible por el momento. Intenta más tarde.");
 }
@@ -64,15 +65,96 @@ async function resize(file){
         context.fillRect(0,0,canvas.width,canvas.height);
         context.drawImage(image,0,0,canvas.width,canvas.height);
         // Rendering a new JPEG discards EXIF and location metadata.
-        for(const quality of [.78,.62,.46]){
+        for(const quality of [.80,.70,.60,.50]){
             const jpeg=canvas.toDataURL("image/jpeg",quality).split(",")[1];
-            if(jpeg?.length<=800000)return jpeg;
+            if(jpeg?.length<=320000)return jpeg;
         }
+        canvas.width=Math.max(1,Math.round(canvas.width*.75));
+        canvas.height=Math.max(1,Math.round(canvas.height*.75));
+        context.fillStyle="white";
+        context.fillRect(0,0,canvas.width,canvas.height);
+        context.drawImage(image,0,0,canvas.width,canvas.height);
+        const jpeg=canvas.toDataURL("image/jpeg",.62).split(",")[1];
+        if(jpeg?.length<=320000)return jpeg;
         throw Error("photo");
     } finally {
         image.close();
         canvas.width=canvas.height=0;
     }
+}
+
+function photoPicker(form,caption){
+    const input=node("input"),list=node("div",undefined,"support-previews"),notice=status();
+    const items=[];
+    input.type="file";input.multiple=true;input.accept="image/jpeg,image/png,image/webp";
+    input.onchange=()=>{
+        notice.textContent="";
+        for(const file of input.files){
+            if(items.length===maxPhotos){
+                notice.textContent=t("You can attach up to 10 photos.","Puedes adjuntar hasta 10 fotos.");
+                break;
+            }
+            if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>15*1024*1024){
+                notice.textContent=errorText(Error("photo"));
+                continue;
+            }
+            const source=URL.createObjectURL(file);
+            const card=node("div"),image=node("img"),remove=button(t("Remove photo","Quitar foto"));
+            image.src=source;image.alt=file.name;
+            remove.setAttribute("aria-label",t("Remove ","Quitar ")+file.name);
+            const item={file,source,card,remove};
+            remove.onclick=()=>{
+                items.splice(items.indexOf(item),1);
+                URL.revokeObjectURL(source);
+                card.remove();notice.textContent="";
+            };
+            items.push(item);
+            card.append(image,remove);list.append(card);
+        }
+        input.value="";
+    };
+    form.append(label(caption,input),list,notice);
+    return {
+        get count(){return items.length;},
+        async encode(){
+            const photos=[];
+            for(const {file} of items)photos.push(await resize(file));
+            return photos;
+        },
+        disabled(value){
+            input.disabled=value;
+            for(const {remove} of items)remove.disabled=value;
+        },
+        clear(){
+            for(const {source} of items)URL.revokeObjectURL(source);
+            items.length=0;list.replaceChildren();notice.textContent="";
+        }
+    };
+}
+
+function gallery(root,photos,caption){
+    if(!photos?.length)return;
+    root.append(node("h4",caption));
+    const images=node("div",undefined,"support-photos");
+    for(const [index,photo] of photos.entries()){
+        const source="data:image/jpeg;base64,"+photo;
+        const image=node("img"),open=button(t("Enlarge photo","Ampliar foto"));
+        image.alt=t("Attachment ","Archivo adjunto ")+(index+1);
+        image.src=source;image.loading="lazy";
+        open.className="support-photo-open";
+        open.setAttribute("aria-label",t("Enlarge photo ","Ampliar foto ")+(index+1));
+        open.replaceChildren(image);
+        open.onclick=()=>{
+            const dialog=node("dialog",undefined,"support-photo-dialog"),large=node("img"),close=button(t("Close","Cerrar"));
+            large.src=source;large.alt=image.alt;
+            close.onclick=()=>dialog.close();
+            dialog.append(close,large);
+            dialog.addEventListener("close",()=>{dialog.remove();open.focus();},{once:true});
+            document.body.append(dialog);dialog.showModal();close.focus();
+        };
+        images.append(open);
+    }
+    root.append(images);
 }
 
 function publicList(parent,product){
@@ -105,11 +187,7 @@ function newRequest(parent,product){
     const trap=node("input");trap.autocomplete="off";trap.tabIndex=-1;
     const trapLabel=label("Leave empty",trap);trapLabel.className="support-honeypot";trapLabel.setAttribute("aria-hidden","true");
     form.append(label(t("Email address","Correo electrónico"),email),label(t("Your question","Tu pregunta"),body),trapLabel);
-    const attachments=node("input");
-    if(!product){
-        attachments.type="file";attachments.multiple=true;attachments.accept="image/jpeg,image/png,image/webp";
-        form.append(label(t("Equipment or part photos (optional, up to two)","Fotos del equipo o la refacción (opcional, hasta dos)"),attachments));
-    }
+    const attachments=photoPicker(form,t("Equipment or part photos (optional, up to 10)","Fotos del equipo o la refacción (opcional, hasta 10)"));
     const result=status(),link=node("a");
     link.hidden=true;link.referrerPolicy="no-referrer";
     link.textContent=t("Open or bookmark your private reply link","Abre o guarda tu enlace privado de respuesta");
@@ -118,27 +196,31 @@ function newRequest(parent,product){
     publicList(parent,product);
     form.onsubmit=async event=>{
         event.preventDefault();
-        send.disabled=true;link.hidden=true;
+        send.disabled=true;attachments.disabled(true);link.hidden=true;
         result.textContent=t("Submitting…","Enviando…");
         try{
-            const files=product?[]:[...attachments.files];
-            if(files.length>2)throw Error("photo");
-            const photos=[];
-            for(const file of files)photos.push(await resize(file));
+            const photos=await attachments.encode();
             const data=await request("submit",{product_id:product,email:email.value,body:body.value,photos,website:trap.value,language});
-            form.reset();
+            form.reset();attachments.clear();
             link.href="/support.html#"+data.ticket;link.hidden=false;
             result.textContent=t("Your question was received. We’ll email you when a response is available.","Recibimos tu pregunta. Te avisaremos por correo cuando haya una respuesta.");
         }catch(error){result.textContent=errorText(error);}
-        finally{send.disabled=false;}
+        finally{send.disabled=false;attachments.disabled(false);}
     };
 }
 
 function privateReply(parent,hash){
     const heading=t("Your private support reply","Tu respuesta privada");
     document.title=heading+" | Cope’s Supply Company";
-    const result=status(),content=node("p"),refresh=button(t("Check for a reply","Consultar respuesta"));
-    parent.append(node("h1",heading),result,content,refresh);
+    const result=status(),content=node("p"),replyGallery=node("div"),refresh=button(t("Check for a reply","Consultar respuesta"));
+    const form=node("form"),body=node("textarea"),trap=node("input"),send=button(t("Send follow-up","Enviar seguimiento"),"submit"),sent=status();
+    body.rows=4;body.maxLength=2000;
+    trap.autocomplete="off";trap.tabIndex=-1;
+    const trapLabel=label("Leave empty",trap);trapLabel.className="support-honeypot";trapLabel.setAttribute("aria-hidden","true");
+    form.append(node("h2",t("Add a private follow-up","Agregar seguimiento privado")),label(t("Message (optional with photos)","Mensaje (opcional con fotos)"),body),trapLabel);
+    const picker=photoPicker(form,t("Add up to 10 photos","Agrega hasta 10 fotos"));
+    form.append(send,sent);form.hidden=true;
+    parent.append(node("h1",heading),result,content,replyGallery,refresh,form);
     const [id,token]=hash.split(".");
     refresh.onclick=async()=>{
         refresh.disabled=true;
@@ -147,16 +229,31 @@ function privateReply(parent,hash){
             const data=await request("ticket",{id,token});
             content.lang=data.language;
             content.textContent=data.reply??"";
+            replyGallery.replaceChildren();gallery(replyGallery,data.photos,t("Reply photos","Fotos de la respuesta"));
+            form.hidden=false;
             result.textContent=data.reply?"":t("A reply isn’t ready yet.","La respuesta aún no está lista.");
-        }catch(error){content.textContent="";result.textContent=errorText(error);}
+        }catch(error){content.textContent="";replyGallery.replaceChildren();form.hidden=true;result.textContent=errorText(error);}
         finally{refresh.disabled=false;}
+    };
+    form.onsubmit=async event=>{
+        event.preventDefault();
+        if(!body.value.trim()&&!picker.count){sent.textContent=t("Add a message or photo first.","Primero agrega un mensaje o una foto.");return;}
+        send.disabled=true;picker.disabled(true);
+        sent.textContent=t("Sending…","Enviando…");
+        try{
+            await request("follow_up",{id,token,body:body.value,photos:await picker.encode(),website:trap.value});
+            form.reset();picker.clear();
+            sent.textContent=t("Your follow-up was sent privately.","Tu seguimiento se envió de forma privada.");
+        }catch(error){sent.textContent=errorText(error);}
+        finally{send.disabled=false;picker.disabled(false);}
     };
     refresh.click();
 }
 
 function ownerPanel(root){
     const filter=node("select"),refresh=button("Refresh Requests"),result=status(),rows=node("div",undefined,"support-list");
-    for(const [value,name] of [["pending","Pending"],["private","Private replies"],["public","Published"],["rejected","Rejected"],["all","All"]]){
+    const drafts=[];
+    for(const [value,name] of [["pending","Pending"],["followups","Recent follow-ups"],["private","Private replies"],["public","Published"],["rejected","Rejected"],["all","All"]]){
         filter.append(new Option(name,value));
     }
     root.append(node("h2","Product Q&A & Support"),label("Show requests",filter),refresh,result,rows);
@@ -169,20 +266,38 @@ function ownerPanel(root){
         const original=node("p",row.body);original.lang=row.language;article.append(original);
         if(row.language==="es-MX")window.ownerLanguage?.incoming(article,row.body);
         const feedback=status();
-        if(row.kind==="technical"){
-            const show=button("View Private Photos"), photos=node("div",undefined,"support-photos");
-            show.onclick=async()=>{
-                show.disabled=true;
-                try{
-                    const data=await request("photos",{id:row.id},true);
-                    if(!data.photos.length)photos.textContent="No photos attached.";
-                    for(const photo of data.photos){
-                        const image=node("img");image.alt="Private equipment attachment";image.src="data:image/jpeg;base64,"+photo;photos.append(image);
-                    }
-                }catch{feedback.textContent="Could not load photos.";show.disabled=false;}
-            };
-            article.append(show,photos);
-        }
+        const photos=node("div"),show=button("View Private Photos"),activity=node("div"),followups=button("View Customer Follow-ups");
+        show.onclick=async()=>{
+            show.disabled=true;
+            try{
+                const data=await request("photos",{id:row.id},true);
+                if(!data.photos.length&&!data.reply_photos?.length)photos.textContent="No photos attached.";
+                gallery(photos,data.photos,"Customer photos");
+                gallery(photos,data.reply_photos,"Saved reply photos");
+            }catch{feedback.textContent="Could not load photos.";show.disabled=false;}
+        };
+        followups.onclick=async()=>{
+            followups.disabled=true;activity.replaceChildren();
+            try{
+                const data=await request("followups",{id:row.id},true);
+                if(!data.rows.length)activity.textContent="No follow-ups yet.";
+                for(const entry of data.rows){
+                    const line=node("article"),showPhotos=button("View Follow-up Photos");
+                    line.append(node("p",new Date(entry.created_at).toLocaleString()),node("p",entry.body));
+                    if(row.language==="es-MX")window.ownerLanguage?.incoming(line,entry.body);
+                    showPhotos.onclick=async()=>{
+                        showPhotos.disabled=true;
+                        try{
+                            const response=await request("photos",{id:row.id,followup:entry.id},true);
+                            if(!response.photos.length)line.append(node("p","No photos attached."));
+                            gallery(line,response.photos,"Follow-up photos");
+                        }catch{feedback.textContent="Could not load follow-up photos.";showPhotos.disabled=false;}
+                    };
+                    line.append(showPhotos);activity.append(line);
+                }
+            }catch{feedback.textContent="Could not load follow-ups.";followups.disabled=false;}
+        };
+        article.append(show,photos,followups,activity);
 
         const form=node("form"),question=node("textarea"),reply=node("textarea"),verified=node("input"),actions=node("div",undefined,"support-actions");
         question.maxLength=2000;question.rows=3;question.value=row.public_question||"";
@@ -190,6 +305,10 @@ function ownerPanel(root){
         verified.type="checkbox";
         form.append(label("Question to publish, with personal details removed",question),label("Your reply",reply));
         if(row.language==="es-MX")window.ownerLanguage?.reply(form,reply);
+        const replyPicker=photoPicker(form,"Private reply photos (up to 10, replaces the existing reply photos)");
+        drafts.push(replyPicker);
+        const clearPhotos=node("input");clearPhotos.type="checkbox";
+        form.append(label("Remove saved reply photos if no new photos are selected",clearPhotos));
         form.append(label("I checked the public question and answer for personal information.",verified));
         for(const [state,labelText] of [["private","Send Private Reply"],["public","Publish & Notify"],["pending","Return to Moderation"],["rejected","Reject"]]){
             const control=button(labelText);
@@ -197,15 +316,22 @@ function ownerPanel(root){
                 if(state==="public"&&!verified.checked){feedback.textContent="Review and confirm the public text first.";return;}
                 if(["pending","rejected"].includes(state)&&!confirm("Remove any published answer and clear its reply?"))return;
                 for(const item of actions.children)item.disabled=true;
-                feedback.textContent="Saving…";
+                feedback.textContent="Saving…";replyPicker.disabled(true);
                 try{
-                    const data=await request("moderate",{id:row.id,state,reply:reply.value,public_question:question.value,redacted:verified.checked},true);
+                    const details={id:row.id,state,reply:reply.value,public_question:question.value,redacted:verified.checked};
+                    if(state==="private"||state==="public"){
+                        if(replyPicker.count)details.photos=await replyPicker.encode();
+                        else if(clearPhotos.checked)details.photos=[];
+                    }
+                    const data=await request("moderate",details,true);
+                    replyPicker.clear();
                     await load();
                     result.textContent=data.saved&&["public","private"].includes(state)&&!data.notified?
                         "Saved. Email delivery could not be confirmed. Open this request and save again to retry.":"Saved.";
                 }catch(error){
                     feedback.textContent=error.message==="public_privacy"?"Remove contact information and check that both public fields are complete.":"Unable to save. Check the fields and your sign-in.";
                     for(const item of actions.children)item.disabled=false;
+                    replyPicker.disabled(false);
                 }
             };
             actions.append(control);
@@ -217,6 +343,7 @@ function ownerPanel(root){
     async function load(){
         refresh.disabled=true;
         result.textContent="Loading requests…";
+        for(const draft of drafts.splice(0))draft.clear();
         rows.replaceChildren();
         try{
             const data=await request("inbox",{state:filter.value},true);
