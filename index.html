@@ -179,6 +179,16 @@ footer {
 .checkout-rate strong {margin-left:auto}
 @media(max-width:480px){.checkout-grid{grid-template-columns:1fr}}
 .category-link{display:block;text-decoration:none;color:inherit;transition:border-color .15s,background .15s}.category-link:hover,.category-link:focus-visible{border-color:var(--blue);background:#22354d}.category-link:focus-visible{outline:2px solid #83c8ff;outline-offset:3px}.category-action{display:inline-block;color:#83c8ff;font-weight:bold;margin-top:8px}.category-back{display:inline-block;margin-bottom:16px}.category-products{padding-top:25px}.category-products h2{margin-top:0}
+.cart-toast {
+  position:fixed; z-index:30; left:50%; bottom:max(16px,env(safe-area-inset-bottom));
+  transform:translateX(-50%); width:max-content; max-width:calc(100vw - 32px);
+  box-sizing:border-box; padding:10px 16px; border:1px solid #527398; border-radius:8px;
+  background:#102033; color:#fff; box-shadow:0 4px 16px #0008; text-align:center;
+  opacity:0; pointer-events:none;
+}
+.cart-toast.is-visible { opacity:1; }
+.checkout-return { margin:16px auto; max-width:70ch; padding:0 16px; }
+.checkout-return a { color:#83c8ff; }
 </style>
 </head>
 <body>
@@ -193,6 +203,8 @@ footer {
   <a href="#about">About Us</a>
   <a href="#support">Customer Support</a>
 </nav>
+<div id="cart-toast" class="cart-toast" role="status" aria-atomic="true"></div>
+<p id="checkout-return" class="checkout-return" hidden><span id="checkout-return-message" role="status"></span> <a href="#cart">View Cart</a></p>
 
 <div class="hero" id="home">
 
@@ -534,7 +546,28 @@ el("live-checkout-button").addEventListener("click",async()=>{
  try{const r=await fetch(checkoutBase+"live-cart-checkout",{method:"POST",headers:checkoutHeaders,body:JSON.stringify({items:checkoutItems(),shipping:shippingSelection}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.error==="string"?d.error:"Checkout unavailable.");const url=new URL(d.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw Error("Invalid payment redirect.");location.assign(url.href);}catch(e){invalidateShipping();status.textContent=(e instanceof Error?e.message:"Checkout unavailable.")+" Calculate shipping again before retrying.";}finally{checkoutBusy=false;}
 });
 if(LIVE_STOREFRONT_READY){el("checkout-availability").textContent="Enter your US delivery address to compare shipping services.";el("live-checkout-button").textContent="Proceed to Secure Checkout";}
-const checkoutReturn=new URLSearchParams(location.search);if(checkoutReturn.has("checkout_cancelled"))el("live-checkout-status").textContent="Checkout cancelled. Your cart has been retained.";else if(checkoutReturn.has("order_received"))el("live-checkout-status").textContent="Returned from payment. Your order is confirmed only after Stripe verifies payment; check your email for confirmation.";
+const checkoutReturn=new URLSearchParams(location.search);
+const returnMessage=checkoutReturn.has("checkout_cancelled")
+ ? "Checkout cancelled. Your cart has been retained."
+ : checkoutReturn.has("order_received")
+ ? "Returned from payment. Your order is confirmed only after Stripe verifies payment; check your email for confirmation."
+ : "";
+if(returnMessage){
+ el("live-checkout-status").textContent=returnMessage;
+ el("checkout-return-message").textContent=returnMessage;
+ el("checkout-return").hidden=false;
+}
+let cartToastTimer;
+function showCartToast(message){
+ const toast=el("cart-toast");
+ clearTimeout(cartToastTimer);
+ toast.textContent=message;
+ toast.classList.add("is-visible");
+ cartToastTimer=setTimeout(()=>{
+  toast.classList.remove("is-visible");
+  toast.textContent="";
+ },3000);
+}
 function render(){invalidateShipping();
  const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,blades=0,units=0,jointSubtotal=0;
  for(const [sku,q] of cart){
@@ -558,7 +591,23 @@ function showProduct(p, root = el(p.group)){
  info.append(node("p",money(p.price),"cart-price"),node("p",p.stock>0?"In stock: "+p.stock:"Out of stock","coming"));
  const label=node("label","Quantity ");const input=node("input");input.type="number";input.min="1";input.max=String(p.stock);input.step="1";input.value="1";input.className="cart-input";input.disabled=!p.stock;label.append(input);info.append(label);
  const btn=node("button","Add to Cart","button cart-button");btn.type="button";btn.disabled=!p.stock;
- btn.onclick=()=>{const q=Number(input.value);if(!validQty(q,p)){input.reportValidity();return;}if(!validQty((cart.get(p.sku)||0)+q,p)||!fitsShared(p.sku,(cart.get(p.sku)||0)+q,p)){el("cart-message").textContent="Not enough stock for the combined cart quantity.";location.hash="cart";return;}cart.set(p.sku,(cart.get(p.sku)||0)+q);save();render();location.hash="cart";};info.append(btn);
+ btn.onclick=()=>{
+  const q=Number(input.value);
+  if(!validQty(q,p)){
+   input.reportValidity();
+   showCartToast("Enter a valid quantity within available stock.");
+   return;
+  }
+  const combinedQuantity=(cart.get(p.sku)||0)+q;
+  if(!validQty(combinedQuantity,p)||!fitsShared(p.sku,combinedQuantity,p)){
+   showCartToast("Not enough stock for the combined cart quantity.");
+   return;
+  }
+  cart.set(p.sku,combinedQuantity);
+  save();
+  render();
+  showCartToast("Added to Cart");
+ };info.append(btn);
  }
  card.dataset.packSize=String(p.pieces||Number.MAX_SAFE_INTEGER);card.append(info);root.append(card);
 }
@@ -698,7 +747,7 @@ document.addEventListener("click", event => {
  const link = event.target.closest("a[href^='#']");
  if (link && link.hash === location.hash && isShopView(link.hash.slice(1))) showShopView(true);
 });
-const q=new URLSearchParams(location.search);if(!location.hash&&(q.has("order_received")||q.has("checkout_cancelled")))location.hash="cart";showShopView(true);
+showShopView(true);
 })();
 </script><script>
 (async()=>{try{const base="https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":"No reviews yet";}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
