@@ -273,7 +273,26 @@ footer {
   #mobile-nav-links a:last-child{border-bottom:0}
   #store-nav :focus-visible{outline:2px solid #83c8ff;outline-offset:2px}
 }
-</style><link rel="stylesheet" href="store-share.css"></head>
+</style><link rel="stylesheet" href="store-share.css"><style>
+@media (max-width:760px) {
+  #categories {padding:24px 12px 28px}
+  #categories h2 {font-size:clamp(21px,5vw,26px);margin:0 0 6px}
+  #categories > .subtitle {margin:0 0 12px}
+  #category-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  #category-grid > .card {
+    min-width:0;min-height:78px;padding:8px 4px;border-radius:10px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  }
+  #category-grid > .card > .emoji {font-size:24px;line-height:1}
+  #category-grid > .card > h3 {
+    margin:0;font-size:clamp(.75rem,2.7vw,.9rem);line-height:1.2;overflow-wrap:anywhere;
+  }
+  #category-grid > .card > p,#category-grid > .card > .category-action {display:none}
+}
+@media (min-width:540px) and (max-width:760px) {
+  #category-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+</style></head>
 <body>
 
 <nav id="store-nav">
@@ -402,7 +421,7 @@ footer {
 
 <section id="joint-protectors" class="category-products" hidden><a href="#categories" class="shop-link category-back">‹ Back to categories</a>
 <h2>Concrete Joint Protectors</h2>
-<p class="subtitle">Made for concrete crews. Designed to help protect fresh saw-cut joint edges.</p>
+<p class="subtitle">Concrete saw-cut joint protectors designed to help protect fresh concrete joint edges during finishing.</p>
 <div id="joint-catalog" class="grid"></div>
 <p id="joint-status" class="cart-notice" role="status">Loading inventory…</p>
 <div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Automatic bulk pricing: 500–999 protectors at $0.10 each; 1,000 or more at $0.09 each. Combine packs in your cart to qualify. For special requests, use the custom quote form.</p><a class="button" href="#bulk-quote">Request Bulk Quote</a></div>
@@ -729,7 +748,7 @@ async function readDisplayOrder() {
  return new Map();
 }
 
-function buildCategoryViews(rows, order) {
+function buildCategoryViews(rows, order, inventoryAvailable) {
  const grid = el("category-grid");
  const cards = new Map([...grid.children].map(card => [card.dataset.categoryKey, card]));
  const labels = categories(rows);
@@ -739,7 +758,7 @@ function buildCategoryViews(rows, order) {
  for (const key of sortBySavedOrder(labels.keys(), order)) {
   const label = labels.get(key);
   let card = cards.get(key);
-  if (categoryKeys.has(key) && !productGrids.has(key)) {
+  if (!productGrids.has(key)) {
    const id = "catalog-" + encodeURIComponent(key);
    const section = node("section", undefined, "category-products");
    section.id = id;
@@ -749,7 +768,16 @@ function buildCategoryViews(rows, order) {
    back.href = "#categories";
    const products = node("div", undefined, "grid");
    products.id = id + "-products";
-   section.append(back, node("h2", storeLanguage.category(label)), products);
+   section.append(back, node("h2", storeLanguage.category(label)));
+   const description = card?.querySelector("p");
+   if (description) section.append(node("p", description.textContent.trim(), "subtitle"));
+   section.append(products);
+   if (!categoryKeys.has(key)) {
+    const empty = inventoryAvailable
+     ? (document.documentElement.lang === "es-MX" ? "Próximamente habrá productos en esta categoría." : "Products in this category are coming soon.")
+     : storeLanguage.t("Inventory is temporarily unavailable.");
+    section.append(node("p", empty, "cart-notice"));
+   }
    el("bulk-quote").before(section);
    productGrids.set(key, products.id);
 
@@ -762,7 +790,9 @@ function buildCategoryViews(rows, order) {
     link.append(...card.childNodes);
     card.remove();
    } else {
-    link.append(node("h3", storeLanguage.category(label)));
+    const icon = node("div", "🧰", "emoji");
+    icon.setAttribute("aria-hidden", "true");
+    link.append(icon, node("h3", storeLanguage.category(label)));
    }
    link.append(node("span", storeLanguage.t("Shop ") + storeLanguage.category(label).toLowerCase() + " ›", "category-action"));
    card = link;
@@ -773,9 +803,10 @@ function buildCategoryViews(rows, order) {
 }
 
 try{
- const [rows, order] = await Promise.all([readCatalogRows(), readDisplayOrder()]);
- const productGrids = buildCategoryViews(rows, order.get("categories"));
+ const [rows, order] = await Promise.all([readCatalogRows().catch(() => null), readDisplayOrder()]);
+ const productGrids = buildCategoryViews(rows ?? [], order.get("categories"), rows !== null);
  window.dispatchEvent(new Event("catalog-views-ready"));
+ if (!rows) throw Error("Inventory unavailable");
  const sharedResponse=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/shared_inventory?sku=eq.joint-protectors&select=stock_quantity",{headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},cache:"no-store"});if(sharedResponse.ok){const data=await sharedResponse.json();const n=data[0]?.stock_quantity;if(Number.isSafeInteger(n)&&n>=0)sharedStock=n;}
  for(const r of sortBySavedOrder(rows, order.get("products"), row => row.id)){
   const sku=String(r.sku||"").trim(),name=String(r.name||"").trim(),description=String(r.description||""),combined=[sku,name,r.category,description].join(" ").toLowerCase();
