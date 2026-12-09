@@ -235,6 +235,7 @@ function labelSelection(id, mode) {
 
     function orderCard(order) {
         const card = element("article");
+        card.dataset.alertOrder=order.id;
         card.className = "product";
         const status = statusOf(order);
         card.append(element("h3",status + " • " + order.id));

@@ -2,18 +2,16 @@ async function dispatchNotifications(base:string,h:Record<string,string>,id:stri
 const url=base+"/rest/v1/live_orders?id=eq."+id;
 const r=await fetch(url+"&select=*",{headers:h});if(!r.ok)throw Error("Order notification lookup failed");const o=(await r.json())[0];if(!o||o.status!=="paid")return;
 const q=base+"/rest/v1/live_notification_queue?order_id=eq."+id;
-for(const kind of ["customer_confirmation","owner_push"]){
+for(const kind of ["customer_confirmation"]){
 const dest=q+"&kind=eq."+kind;
-const token=kind==="customer_confirmation"?Deno.env.get("RESEND_API_KEY"):Deno.env.get("PUSHOVER_API_TOKEN");
-const user=Deno.env.get("PUSHOVER_USER_KEY");
-if(!token||(kind==="owner_push"&&!user)||(kind==="customer_confirmation"&&(!o.customer_email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.customer_email))))continue;
+const token=Deno.env.get("RESEND_API_KEY");
+if(!token||!o.customer_email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.customer_email))continue;
 const claim=await fetch(dest+"&state=eq.pending",{method:"PATCH",headers:{...h,Prefer:"return=representation"},body:JSON.stringify({state:"sending",attempted_at:new Date().toISOString()})});
 if(!claim.ok)throw Error("Notification claim failed");if(!(await claim.json()).length)continue;
 let ok=false;
 try{
 const total=((o.subtotal_cents+o.shipping_cents+o.tax_cents)/100).toFixed(2);
 if(kind==="customer_confirmation"){const lines=o.items.map((i:any)=>i.quantity+" x "+i.name).join("\n");const result=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":"live-order-"+id},body:JSON.stringify({from:"Cope's Supply <quotes@notify.shopcopessupply.com>",to:[o.customer_email],subject:"Cope's Supply — Order confirmation",text:"Thank you for your order!\nOrder reference: "+id+"\n"+lines+"\nProduct subtotal: $"+(o.subtotal_cents/100).toFixed(2)+"\nShipping: $"+(o.shipping_cents/100).toFixed(2)+"\nSales tax: $"+(o.tax_cents/100).toFixed(2)+"\nTotal paid: $"+total+"\n"+(o.fulfillment_state==="needs_review"?"Your shipping details require review. We will contact you if necessary.":"Your order is awaiting shipment. Tracking will follow when shipped.")}),signal:AbortSignal.timeout(8000)});ok=result.ok;}
-else{const result=await fetch("https://api.pushover.net/1/messages.json",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({token,user:user!,title:"Cope's Supply — Paid order",message:"New paid order: $"+total+". "+o.protector_count+" protectors. "+(o.fulfillment_state==="needs_review"?"Shipping requires review.":"Awaiting shipment."),url:"https://shopcopessupply.com/admin.html",url_title:"Owner dashboard"}),signal:AbortSignal.timeout(8000)});ok=result.ok&&(await result.json()).status===1;}
 }catch{ok=false;}
 const finish=await fetch(dest+"&state=eq.sending",{method:"PATCH",headers:h,body:JSON.stringify({state:ok?"sent":"review",sent_at:ok?new Date().toISOString():null})});if(!finish.ok)throw Error("Notification status save failed");
 if(kind==="customer_confirmation")await fetch(url,{method:"PATCH",headers:h,body:JSON.stringify({confirmation_status:ok?"sent":"failed"})});

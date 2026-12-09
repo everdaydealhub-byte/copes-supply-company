@@ -2,7 +2,6 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 const site = "https://shopcopessupply.com";
 const ownerId = "a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4";
-const ownerEmail = "everdaydealhub@gmail.com";
 const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const db = createClient(Deno.env.get("SUPABASE_URL")!, secret, {auth:{persistSession:false}});
 const table = "store_support_requests";
@@ -114,10 +113,6 @@ Deno.serve(async (req) => {
             if(error?.message==="support_rate_limited")return out({error:"rate_limited"},429);
             if(error)throw error;
             const ticket=data.id+"."+await signature("support-ticket:"+data.id);
-            if(await mail(ownerEmail,product?"New product question":"New technical support request",
-                "A customer submitted a new request. Sign in and open Product Q&A & Support to review it.\n"+site+"/admin.html","store-support-owner-"+data.id)){
-                await db.from(table).update({owner_notified_at:new Date().toISOString()}).eq("id",data.id);
-            }
             return out({ticket},201);
         }
 
@@ -131,11 +126,9 @@ Deno.serve(async (req) => {
                 const body=clean(input.body),photos=input.photos??[];
                 if(clean(input.website)||body.length>2000||!validPhotos(photos)||(!body&&!photos.length))
                     return out({error:"invalid"},400);
-                const {data:followup,error:writeError}=await db.from(followups)
-                    .insert({request_id:id,body,photos}).select("id").single();
+                const {error:writeError}=await db.from(followups).insert({request_id:id,body,photos});
                 if(writeError?.message==="support_rate_limited")return out({error:"rate_limited"},429);
                 if(writeError)throw writeError;
-                await mail(ownerEmail,"New support follow-up","A customer added a follow-up. In Product Q&A & Support, select Recent follow-ups.\n"+site+"/admin.html","store-support-followup-"+followup.id);
                 return out({saved:true},201);
             }
             const answered=["private","public"].includes(data.state);
@@ -145,7 +138,8 @@ Deno.serve(async (req) => {
         if(!await owner(req))return out({error:"forbidden"},403);
         if(input.action==="inbox"){
             let query=db.from(table).select(replyFields).order("created_at",{ascending:false}).limit(60);
-            if(input.state==="followups"){
+            if(uuid.test(id))query=query.eq("id",id);
+            else if(input.state==="followups"){
                 const {data:recent,error:recentError}=await db.from(followups).select("request_id").order("created_at",{ascending:false}).limit(60);
                 if(recentError)throw recentError;
                 const ids=[...new Set(recent.map(item=>item.request_id))];

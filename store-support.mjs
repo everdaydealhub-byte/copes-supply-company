@@ -260,13 +260,15 @@ function ownerPanel(root){
 
     function card(row,productName){
         const article=node("article");
+        article.dataset.alertSupport=row.id;
         article.append(node("h3",row.kind==="product"?"Product question · "+(productName||"Product unavailable"):"Technical support"),
             node("p",row.email+" · "+row.language+" · "+new Date(row.created_at).toLocaleString()),
-            node("p","Owner email: "+(row.owner_notified_at?"accepted by provider":"unconfirmed")+" · Customer email: "+(row.notified_at?"accepted by provider":"pending")));
+            node("p","Owner email: "+(row.owner_notified_at?"accepted by provider":"see Notifications")+" · Customer email: "+(row.notified_at?"accepted by provider":"pending")));
         const original=node("p",row.body);original.lang=row.language;article.append(original);
         if(row.language==="es-MX")window.ownerLanguage?.incoming(article,row.body);
         const feedback=status();
         const photos=node("div"),show=button("View Private Photos"),activity=node("div"),followups=button("View Customer Follow-ups");
+        followups.dataset.alertFollowups="";
         show.onclick=async()=>{
             show.disabled=true;
             try{
@@ -346,7 +348,7 @@ function ownerPanel(root){
         for(const draft of drafts.splice(0))draft.clear();
         rows.replaceChildren();
         try{
-            const data=await request("inbox",{state:filter.value},true);
+            const data=await request("inbox",{state:filter.value,id:window.ownerAlertSupport||""},true);
             const ids=[...new Set(data.rows.map(row=>row.product_id).filter(Boolean))];
             const products=ids.length?(await db.from("products").select("id,name").in("id",ids)).data:[];
             const names=new Map((products||[]).map(product=>[product.id,product.name]));
@@ -355,7 +357,7 @@ function ownerPanel(root){
         }catch{result.textContent="Could not load requests. Check that you’re signed in as the owner.";}
         finally{refresh.disabled=false;}
     }
-    refresh.onclick=load;filter.onchange=load;
+    refresh.onclick=load;filter.onchange=()=>{window.ownerAlertSupport="";load();};
     document.querySelector('[data-owner-tab="product-support"]').addEventListener("click",load);
 }
 
