@@ -108,6 +108,20 @@ function labelSelection(id, mode) {
         popup.focus();
     }
 
+    async function printWireless(ids, mode) {
+        el("bluetoothPrinterPanel").open = true;
+        if (!ids.length || ids.length > 20) throw Error("Select 1 to 20 labels.");
+        if (!window.storeBluetoothLabels) throw Error("Wireless printing failed to load. Refresh or open the PDF to print.");
+        await window.storeBluetoothLabels.print(() =>
+            ownerAction("store-order-operations", { action:"batch", ids, mode }, true));
+    }
+
+    window.storeSandboxWirelessLabelButton = id => {
+        const buttons = document.createDocumentFragment();
+        actionButton(buttons,"Print Wirelessly",() => printWireless([id],"test"),el("batchTestLabelStatus"));
+        return buttons;
+    };
+
     async function openLabels(ids, mode) {
         if (!ids.length || ids.length > 20) throw Error("Select 1 to 20 labels.");
         const popup = window.open("", "_blank");
@@ -279,6 +293,7 @@ function labelSelection(id, mode) {
         if (order.label_state === "created" && order.label_transaction_id && !order.label_refund_status) {
             card.append(labelSelection(order.id,"live"));
             actionButton(card,"Open 4 × 6 Label",() => openLabels([order.id],"live"));
+            actionButton(card,"Print Wirelessly",() => printWireless([order.id],"live"));
             if (order.fulfillment_state === "awaiting_shipment" && order.status === "paid") {
                 actionButton(card,"Mark Shipped & Email Tracking",async () => {
                     if (!confirm("Confirm you handed this package to the carrier.")) return;
@@ -459,6 +474,25 @@ function labelSelection(id, mode) {
             } catch (error) { el(status).textContent = error.message; }
         };
     }
+    for (const [button,mode,status] of [["wirelessLiveLabels","live","liveOrderActionStatus"],["wirelessTestLabels","test","batchTestLabelStatus"]]) {
+        actionButtonBinding(el(button), mode, el(status));
+    }
+
+    function actionButtonBinding(button, mode, status) {
+        button.onclick = async () => {
+            button.disabled = true;
+            status.textContent = "";
+            try {
+                const checked = [...document.querySelectorAll('input[data-print-label="' + mode + '"]:checked')];
+                await printWireless(checked.map(input => input.value),mode);
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        };
+    }
+
     el("syncOrderLifecycle").onclick = async () => {
         const button = el("syncOrderLifecycle");
         const status = el("liveOrderActionStatus");
