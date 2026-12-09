@@ -30,6 +30,71 @@ export function videoEntry(value) {
     return {url, en, es, kind};
 }
 
+const channelProfile = Object.freeze({
+    paths:["/@adamcope8877","/channel/UCex8K7FfXFu5aNWpfNMV9bw"],
+    name:"Adam Cope concrete equipment repairs",
+    avatar:"assets/adam-cope-youtube-avatar.jpg"
+});
+
+export function videoThumbnail(url) {
+    const canonical = youtubeUrl(url);
+    if (!canonical) return "";
+    return "https://i.ytimg.com/vi/" + new URL(canonical).searchParams.get("v") + "/mqdefault.jpg";
+}
+
+function showChannelPreview(url) {
+    const preview = document.getElementById("maintenance-channel-preview");
+    const path = decodeURIComponent(new URL(url).pathname);
+    if (!preview) return;
+    const profile = channelProfile.paths.includes(path.toLowerCase()) || channelProfile.paths.includes(path)
+        ? channelProfile : null;
+    document.getElementById("maintenance-channel-name").textContent = profile?.name ?? path.split("/").at(-1);
+    const avatar = document.getElementById("maintenance-channel-avatar");
+    if (profile) {
+        avatar.addEventListener("error", () => { avatar.hidden = true; }, {once:true});
+        avatar.src = profile.avatar;
+        avatar.hidden = false;
+    }
+    preview.href = url;
+    preview.hidden = false;
+}
+
+function videoCard(video, spanish, type) {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.className = "maintenance-video-link";
+    link.href = video.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+
+    const screen = document.createElement("span");
+    screen.className = "maintenance-video-screen";
+    screen.setAttribute("aria-hidden", "true");
+    const thumbnail = document.createElement("img");
+    thumbnail.alt = "";
+    thumbnail.loading = "lazy";
+    thumbnail.decoding = "async";
+    thumbnail.referrerPolicy = "no-referrer";
+    thumbnail.width = 320;
+    thumbnail.height = 180;
+    thumbnail.addEventListener("error", () => thumbnail.remove(), {once:true});
+    thumbnail.src = videoThumbnail(video.url);
+    const play = document.createElement("span");
+    play.className = "maintenance-video-play";
+    screen.append(thumbnail, play);
+
+    const copy = document.createElement("span");
+    copy.className = "maintenance-video-copy";
+    const label = document.createElement("small");
+    label.textContent = type;
+    const title = document.createElement("strong");
+    title.textContent = spanish ? video.es : video.en;
+    copy.append(label, title);
+    link.append(screen, copy);
+    item.append(link);
+    return item;
+}
+
 async function storefront() {
     const channel = document.getElementById("maintenance-channel");
     const list = document.getElementById("maintenance-videos");
@@ -44,23 +109,14 @@ async function storefront() {
         if (url) {
             channel.href = url;
             channel.hidden = false;
+            showChannelPreview(url);
         }
         const spanish = document.documentElement.lang === "es-MX";
         const t = window.storeLanguage?.t ?? (value => value);
         for (const value of settings.videos.slice(0, maxVideos)) {
             const video = videoEntry(value);
             if (!video) continue;
-            const item = document.createElement("li");
-            item.className = "card";
-            const type = document.createElement("small");
-            type.textContent = t(types[video.kind]);
-            const link = document.createElement("a");
-            link.href = video.url;
-            link.target = "_blank";
-            link.rel = "noopener noreferrer";
-            link.textContent = spanish ? video.es : video.en;
-            item.append(type, link);
-            list.append(item);
+            list.append(videoCard(video, spanish, t(types[video.kind])));
         }
         list.hidden = list.childElementCount === 0;
     } catch {

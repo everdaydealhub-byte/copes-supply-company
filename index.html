@@ -191,10 +191,24 @@ footer {
 .checkout-return a { color:#83c8ff; }
 </style>
 <style>.site-language{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;flex-wrap:wrap;padding:.3rem;color:#f5f8ff}.site-language select{font:inherit;width:auto;min-height:44px;padding:.35rem .6rem;border:1px solid #527398;border-radius:6px;background:#192332;color:#fff}</style><style>
-#maintenance-videos {list-style:none;padding:0;margin:24px 0 0;text-align:left}
-#maintenance-videos[hidden],#maintenance-channel[hidden] {display:none}
-#maintenance-videos a {display:flex;min-height:48px;align-items:center;color:#83c8ff;overflow-wrap:anywhere}
+.maintenance-channel-row {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:22px;margin:24px auto 0}
+#maintenance-channel-preview {display:block;flex:0 1 380px;min-width:0;text-align:left;text-decoration:none;overflow:hidden;background:#111a26;border:1px solid #385a81;border-radius:12px;color:#f5f8ff}
+.maintenance-channel-banner {display:block;height:64px;background:linear-gradient(115deg,#07101d 10%,#16345a 65%,#1764aa)}
+.maintenance-channel-profile {display:flex;align-items:center;gap:12px;padding:12px 15px;overflow-wrap:anywhere}
+.maintenance-channel-profile img {flex:none;width:48px;height:48px;object-fit:cover;border-radius:50%;border:2px solid #65b3fa}
 #maintenance-tips .subtitle {max-width:58ch;margin-left:auto;margin-right:auto}
+#maintenance-videos {list-style:none;padding:0;margin:24px 0 0;text-align:left;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 250px),1fr));gap:16px}
+#maintenance-videos[hidden],#maintenance-channel[hidden],#maintenance-channel-preview[hidden],.maintenance-channel-profile img[hidden] {display:none}
+#maintenance-videos li {min-width:0}
+.maintenance-video-link {height:100%;display:block;overflow:hidden;border:1px solid #385a81;border-radius:12px;background:#111a26;color:#f5f8ff;text-decoration:none}
+.maintenance-video-screen {position:relative;display:grid;place-items:center;aspect-ratio:16 / 9;background:#142946;overflow:hidden}
+.maintenance-video-screen img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.maintenance-video-play {position:relative;display:grid;place-items:center;width:56px;height:38px;border-radius:10px;background:#101f35eb;border:1px solid #8cc7ff;box-shadow:0 2px 8px #000a}
+.maintenance-video-play::before {content:"";width:0;height:0;margin-left:3px;border-top:8px solid transparent;border-bottom:8px solid transparent;border-left:13px solid white}
+.maintenance-video-copy {display:grid;gap:5px;padding:12px 15px;overflow-wrap:anywhere}
+.maintenance-video-copy small {color:#91c8fe}
+#maintenance-channel-preview:hover,.maintenance-video-link:hover {border-color:#83c8ff}
+#maintenance-channel-preview:focus-visible,.maintenance-video-link:focus-visible {outline:2px solid #83c8ff;outline-offset:3px}
 </style></head>
 <body>
 
@@ -369,7 +383,16 @@ footer {
 <section id="maintenance-tips" aria-labelledby="maintenance-heading">
   <h2 id="maintenance-heading">Concrete Equipment Maintenance &amp; Tips</h2>
   <p class="subtitle">Practical maintenance, repair walkthroughs, and product demonstrations for concrete crews.</p>
+  <div class="maintenance-channel-row">
+    <a id="maintenance-channel-preview" hidden target="_blank" rel="noopener noreferrer">
+      <span class="maintenance-channel-banner" aria-hidden="true"></span>
+      <span class="maintenance-channel-profile">
+        <img id="maintenance-channel-avatar" hidden alt="" width="48" height="48" loading="lazy">
+        <strong id="maintenance-channel-name"></strong>
+      </span>
+    </a>
   <a id="maintenance-channel" class="button" hidden target="_blank" rel="noopener noreferrer">Visit Our YouTube Channel</a>
+  </div>
   <ul id="maintenance-videos" class="grid" hidden></ul>
 </section>
 
@@ -442,7 +465,7 @@ footer {
 </footer>
 
 <script src="store-language.js?v=maintenance-1"></script>
-<script type="module" src="maintenance-videos.mjs"></script>
+<script type="module" src="maintenance-videos.mjs?v=preview-1"></script>
 <script src="catalog-display-order.js"></script>
 <script>
 (async function(){
