@@ -56,6 +56,12 @@ const session=await sr.json();
 if(!sr.ok||session.livemode!==true||typeof session.id!=="string"||!session.id.startsWith("cs_live_")||session.amount_subtotal!==subtotal||session.total_details?.amount_shipping!==order.shipping_cents||session.automatic_tax?.enabled!==true||typeof session.url!=="string"||!session.url.startsWith("https://checkout.stripe.com/"))return out({error:"Checkout session requires review. No payment link issued."},502);
 const patch=await fetch(base+"/rest/v1/live_orders?id=eq."+id+"&status=eq.pending&stripe_session_id=is.null",{method:"PATCH",headers:{...h,Prefer:"return=representation"},body:JSON.stringify({stripe_session_id:session.id})});
 if(!patch.ok||(await patch.json()).length!==1)return out({error:"Checkout session could not be recorded. No payment link issued."},502);
+const visit=input.chatgpt_referral;
+if(typeof visit==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(visit)){
+ try { await fetch(base+"/rest/v1/shopping_referral_orders",{method:"POST",headers:h,
+  body:JSON.stringify({order_id:id,visit_id:visit}),signal:AbortSignal.timeout(750)}); }
+ catch { /* Analytics must never interrupt checkout. */ }
+}
 return out({url:session.url});
 }catch{console.error("Live checkout failed; unresolved stock holds require reconciliation");return out({error:"Checkout unavailable."},503);}
 });
