@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="plate" x2="0" y2="1">
+      <stop stop-color="#758793"/>
+      <stop offset=".32" stop-color="#e8f1f6"/>
+      <stop offset=".78" stop-color="#bdccd5"/>
+      <stop offset="1" stop-color="#e1ecf1"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-24 16 16)" stroke="#283640" stroke-linejoin="round">
+    <path d="M2 11 5 9h23l2 3v8l-2 3H4l-2-3Z" fill="#788a96"/>
+    <path d="M2 11h28v9H2Z" fill="url(#plate)"/>
+    <path d="M6 13h20v4H6Z" fill="#5f717e" stroke-width=".7"/>
+    <path d="M3 20h26M4 12h24" stroke="#f5fcff" stroke-width=".65"/>
+    <circle cx="9" cy="15" r="1.05" fill="#ebf1f5"/>
+    <circle cx="16" cy="15" r="1.05" fill="#ebf1f5"/>
+    <circle cx="23" cy="15" r="1.05" fill="#ebf1f5"/>
+  </g>
+</svg>
