@@ -1,3 +1,4 @@
+import { hasOwnerAal2Claim } from "../_shared/owner-assurance.ts";
 import {combineParcelRates,carrierParcel,MAX_PARCELS,orderDelivery} from "./parcel-plan.js";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 
@@ -298,7 +299,8 @@ async function syncPayment(order: any,key: string) {
     const gross = order.subtotal_cents + order.shipping_cents + order.tax_cents;
     if (intent.id !== order.stripe_payment_intent_id || intent.livemode !== true || intent.status !== "succeeded" ||
         intent.currency !== "usd" || charge?.paid !== true || charge.amount !== gross ||
-        charge.payment_intent !== intent.id || !validAmount(charge.amount_refunded)) {
+        charge.payment_intent !== intent.id || !validAmount(charge.amount_refunded) ||
+        charge.amount_refunded > gross) {
         throw new RequestError("Stripe payment could not be reconciled.");
     }
     const transaction = charge.balance_transaction;
@@ -452,7 +454,7 @@ Deno.serve(async request => {
             const check = await fetch(base + "/auth/v1/user",{
                 headers:{apikey:Deno.env.get("SUPABASE_ANON_KEY")!,Authorization:auth},signal:AbortSignal.timeout(10000)
             });
-            if (!check.ok || (await check.json()).id !== owner) return json({error:"Owner login required."},403);
+            if (!check.ok || (await check.json()).id !== owner || !hasOwnerAal2Claim(auth.replace(/^Bearer\s+/i, ""))) return json({error:"Owner login required."},403);
         }
         const input = await request.json();
         if (input?.action === "sync") return json(await synchronize());

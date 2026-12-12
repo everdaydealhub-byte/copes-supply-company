@@ -22,6 +22,28 @@ function labelSelection(id, mode) {
 }
 
 (() => {
+function orderPricingBreakdown(order) {
+    const adjusted = order.subtotal_cents;
+    const original = Array.isArray(order.items) && order.items.length && order.items.every(item =>
+        Number.isSafeInteger(item?.unit_cents) && item.unit_cents >= 0 &&
+        Number.isSafeInteger(item.quantity) && item.quantity > 0)
+        ? order.items.reduce((sum, item) => sum + item.unit_cents * item.quantity, 0)
+        : null;
+    const savings = Number.isSafeInteger(original) && Number.isSafeInteger(adjusted) && original >= adjusted
+        ? original - adjusted : null;
+    const amounts = [adjusted, order.shipping_cents, order.tax_cents];
+    const total = amounts.every(amount => Number.isSafeInteger(amount) && amount >= 0)
+        ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
+    return {
+        original: savings === null ? null : original,
+        savings,
+        adjusted,
+        shipping: order.shipping_cents,
+        tax: order.tax_cents,
+        total: Number.isSafeInteger(total) ? total : null
+    };
+}
+
     const origin = "https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/";
     const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
     const money = cents => cents == null ? "Unknown" : currency.format(cents / 100);
@@ -105,6 +127,46 @@ function labelSelection(id, mode) {
         const print = n("button","Print packing slip");
         print.onclick = () => popup.print();
         doc.body.append(n("h3","Items"),list,print);
+        popup.focus();
+    }
+
+    function printPaidInvoice(order) {
+        const pricing = orderPricingBreakdown(order);
+        if (!order.paid_at || pricing.total === null) throw Error("Verified paid total unavailable.");
+        const popup = window.open("", "_blank");
+        if (!popup) throw Error("Allow pop-ups to print invoices.");
+        popup.opener = null;
+        const doc = popup.document;
+        doc.title = "Paid invoice " + order.id;
+        const node = (tag, value) => {
+            const el = doc.createElement(tag);
+            el.textContent = value;
+            return el;
+        };
+        doc.head.append(node("style","body{font:15px system-ui,sans-serif;color:#161b24;max-width:760px;margin:32px auto;padding:0 16px}table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #ccd3da;padding:8px}dt{font-weight:600}dd{margin:0 0 8px} @media print{button{display:none}}"));
+        doc.body.append(node("h1","Cope’s Supply Company"),node("p","Smithville, Tennessee · shopcopessupply.com"),
+            node("h2","Paid invoice"),node("p","Order "+order.id),
+            node("p","Payment date: "+stamp.format(new Date(order.paid_at))+" Central"));
+        const table = node("table","");
+        const heading = node("tr","");
+        for (const label of ["Item","Quantity","Original unit price"]) heading.append(node("th",label));
+        table.append(heading);
+        for (const item of order.items ?? []) {
+            const row = node("tr","");
+            row.append(node("td",item.name),node("td",String(item.quantity)),node("td",money(item.unit_cents)));
+            table.append(row);
+        }
+        const totals = node("dl","");
+        const rows = [
+            ["Original product subtotal",pricing.original],["Bulk purchase savings",pricing.savings],
+            ["Adjusted product subtotal",pricing.adjusted],["Shipping charges",pricing.shipping],
+            ["Sales tax",pricing.tax],["Final total paid",pricing.total]
+        ];
+        if(order.refunded_cents>0)rows.push(["Refunded to date",order.refunded_cents]);
+        for(const [label,value] of rows) totals.append(node("dt",label),node("dd",money(value)));
+        const print = node("button","Print or save as PDF");
+        print.onclick=()=>popup.print();
+        doc.body.append(table,totals,print);
         popup.focus();
     }
 
@@ -239,12 +301,18 @@ function labelSelection(id, mode) {
         card.className = "product";
         const status = statusOf(order);
         card.append(element("h3",status + " • " + order.id));
+        const pricing = orderPricingBreakdown(order);
         const details = [
             stamp.format(new Date(order.created_at)) + " Central",
             "Payment: " + order.status + (order.paid_at ? " • " + stamp.format(new Date(order.paid_at)) : ""),
             order.customer_email,
             addressLines(order).join("\n"),
-            "Items " + money(order.subtotal_cents) + " • Shipping " + money(order.shipping_cents) + " • Tax " + money(order.tax_cents),
+            "Original product subtotal " + money(pricing.original),
+            "Bulk purchase savings " + money(pricing.savings),
+            "Adjusted product subtotal " + money(pricing.adjusted),
+            "Shipping charges " + money(pricing.shipping),
+            "Sales tax " + money(pricing.tax),
+            order.paid_at ? "Final total paid " + money(pricing.total) : "",
             order.shipping_service ? "Customer selected " + order.shipping_service : "",
             order.label_service ? "Purchased postage: " + order.label_service : "",
             order.shipment_tracking_status ? "Carrier status: " + order.shipment_tracking_status : "",
@@ -271,6 +339,7 @@ function labelSelection(id, mode) {
         const list = element("ul");
         for (const item of order.items) list.append(element("li",item.quantity + " × " + item.name + " (" + item.sku + ")"));
         card.append(list);
+        if (order.paid_at && pricing.total !== null) actionButton(card,"Print Paid Invoice",() => printPaidInvoice(order));
         if (order.paid_at && addressLines(order).length) actionButton(card,"Packing Slip",() => printPackingSlip(order));
         if (order.status === "paid" && order.inventory_state === "deducted" && order.fulfillment_state === "awaiting_shipment") {
             const target = order.packing_stage === "ready" ? "packaging" : order.packing_stage === "packaging" ? "ready" : "packaging";

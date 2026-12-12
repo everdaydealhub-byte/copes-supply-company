@@ -1,3 +1,4 @@
+import { hasOwnerAal2Claim } from "../_shared/owner-assurance.ts";
 const origin="https://shopcopessupply.com";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const out=(d:unknown,status=200)=>new Response(JSON.stringify(d),{status,headers});
@@ -7,7 +8,7 @@ if(req.method!=="POST"||req.headers.get("origin")!==origin)return out({error:"Fo
 try{
 const base=Deno.env.get("SUPABASE_URL")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const a=await fetch(base+"/auth/v1/user",{headers:{apikey:Deno.env.get("SUPABASE_ANON_KEY")!,Authorization:req.headers.get("authorization")||""}});
-if(!a.ok||(await a.json()).id!=="a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4")return out({error:"Owner login required"},403);
+if(!a.ok||(await a.json()).id!=="a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4" || !hasOwnerAal2Claim(req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? ""))return out({error:"Owner login required"},403);
 const d=await req.json();if(!["shipped","email"].includes(d.action)||typeof d.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.id))return out({error:"Invalid request"},400);
 const h={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json",Prefer:"return=representation"};
 const url=base+"/rest/v1/live_orders?id=eq."+d.id;
