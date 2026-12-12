@@ -1,0 +1,11 @@
+alter table public.quote_requests add column if not exists access_token uuid not null default gen_random_uuid() unique, add column if not exists approved_quantity integer check (approved_quantity between 500 and 1000000), add column if not exists unit_cents integer check (unit_cents between 1 and 100000), add column if not exists shipping_cents integer check (shipping_cents between 0 and 10000000), add column if not exists discount_cents integer not null default 0 check(discount_cents>=0), add column if not exists offer_state text not null default 'requested' check(offer_state in ('requested','quoted','accepted','declined')), add column if not exists offer_expires timestamptz, add constraint valid_quote_total check(discount_cents <= coalesce(approved_quantity::bigint*unit_cents,0));
+grant update(approved_quantity,unit_cents,shipping_cents,discount_cents,offer_state,offer_expires) on public.quote_requests to authenticated;
+grant select(access_token,approved_quantity,unit_cents,shipping_cents,discount_cents,offer_state,offer_expires,quantity,status) on public.quote_requests to service_role;
+grant update(offer_state) on public.quote_requests to service_role;
+create table public.quote_messages(id uuid primary key default gen_random_uuid(),quote_id uuid not null references public.quote_requests(id) on delete cascade,created_at timestamptz not null default now(),sender text not null check(sender in ('owner','customer')),body text not null check(char_length(trim(body)) between 1 and 2000));
+alter table public.quote_messages enable row level security;
+revoke all on public.quote_messages from public,anon,authenticated;
+grant select,insert(quote_id,sender,body) on public.quote_messages to authenticated;
+grant select,insert(quote_id,sender,body) on public.quote_messages to service_role;
+create policy "Owner reads messages" on public.quote_messages for select to authenticated using(auth.uid()='a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid);
+create policy "Owner sends messages" on public.quote_messages for insert to authenticated with check(auth.uid()='a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and sender='owner');

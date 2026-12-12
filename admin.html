@@ -7,7 +7,8 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Cope's Supply Company | Owner Dashboard</title>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="vendor/supabase-js-2.89.0.js"></script>
+<script src="owner-mfa.js"></script>
 
 <style>
 * { box-sizing: border-box; }
@@ -176,7 +177,7 @@ header{padding:16px 20px;display:flex;align-items:center;justify-content:center;
     </form>
 </section>
 
-<section id="dashboard" hidden><div class="owner-toolbar"><div><strong>Business center</strong><p>Manage your store from one place.</p></div><button id="logoutButton" class="secondary">Sign out</button></div><details class="panel" id="owner-alerts">
+<section id="dashboard" hidden><details class="panel" id="owner-mfa"><summary>Owner account security</summary><div data-mfa-area></div></details><div class="owner-toolbar"><div><strong>Business center</strong><p>Manage your store from one place.</p></div><button id="logoutButton" class="secondary">Sign out</button></div><details class="panel" id="owner-alerts">
     <summary>🔔 Notifications <span id="owner-alert-count" aria-label="Unread notifications">0</span></summary>
     <div class="catalog-order-actions"><button id="owner-alert-refresh" type="button">Refresh</button><button id="owner-alert-read-all" type="button">Mark All Read</button></div>
     <p id="owner-alert-status" role="status"></p>
@@ -492,10 +493,12 @@ el("loginForm").addEventListener("submit", async e => {
             throw new Error("Owner access only.");
         }
 
+        await window.ownerMfa.confirmSignIn(db);
         el("loginPanel").hidden = true;
         el("dashboard").hidden = false;
 
         message("Signed in successfully.");
+        window.ownerMfa.mount(db, document.querySelector("[data-mfa-area]"));
 
         await loadProducts();
         await loadQuotes();
@@ -923,7 +926,7 @@ document.getElementById("bundleFind").addEventListener("click",()=>{setTimeout((
 </script>
 <script src="catalog-display-order.js"></script>
 <script src="admin-catalog-order.js"></script>
-<script src="admin-store-operations.js?v=alerts-1"></script>
+<script src="admin-store-operations.js?v=invoice-1"></script>
 <script type="module" src="admin-bluetooth-labels.mjs"></script>
 <script type="module" src="maintenance-videos.mjs"></script>
 <script type="module" src="store-support.mjs?v=alerts-1"></script>
@@ -932,5 +935,3 @@ document.getElementById("bundleFind").addEventListener("click",()=>{setTimeout((
 <script type="module" src="mobile-category-admin.mjs"></script>
 </body>
 </html>
-
-

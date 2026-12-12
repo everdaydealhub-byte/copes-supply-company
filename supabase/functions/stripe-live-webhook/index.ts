@@ -1,3 +1,36 @@
+type PricingOrder = {items?: Array<{unit_cents: number; quantity: number}>; subtotal_cents: number; shipping_cents: number; tax_cents: number};
+function orderPricingBreakdown(order: PricingOrder) {
+    const adjusted = order.subtotal_cents;
+    const original = Array.isArray(order.items) && order.items.length && order.items.every(item =>
+        Number.isSafeInteger(item?.unit_cents) && item.unit_cents >= 0 &&
+        Number.isSafeInteger(item.quantity) && item.quantity > 0)
+        ? order.items.reduce((sum, item) => sum + item.unit_cents * item.quantity, 0)
+        : null;
+    const savings = Number.isSafeInteger(original) && Number.isSafeInteger(adjusted) && original >= adjusted
+        ? original - adjusted : null;
+    const amounts = [adjusted, order.shipping_cents, order.tax_cents];
+    const total = amounts.every(amount => Number.isSafeInteger(amount) && amount >= 0)
+        ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
+    return {
+        original: savings === null ? null : original,
+        savings,
+        adjusted,
+        shipping: order.shipping_cents,
+        tax: order.tax_cents,
+        total: Number.isSafeInteger(total) ? total : null
+    };
+}
+function paidInvoiceHtml(order: any, id: string, breakdown: string) {
+    const escape = (value: unknown) => String(value ?? "").replaceAll("&","&amp;")
+        .replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+    const rows = order.items.map((item: any) => "<li>"+escape(item.quantity)+" × "+escape(item.name)+"</li>").join("");
+    return '<main style="font:15px Arial,sans-serif;color:#161b24;max-width:680px;margin:24px auto;padding:0 16px">'
+        +'<h1>Cope’s Supply Company</h1><p>Smithville, Tennessee · shopcopessupply.com</p>'
+        +'<h2>Paid invoice</h2><p>Order '+escape(id)+'</p><p>Paid '+escape(order.paid_at ? new Date(order.paid_at).toLocaleDateString("en-US",{timeZone:"America/Chicago"}) : "")+'</p>'
+        +'<h3>Items purchased</h3><ul>'+rows+'</ul><hr>'
+        +breakdown.split("\n").map(line=>"<p>"+escape(line)+"</p>").join("")
+        +'<p>Use your email app’s Print command to print or save a PDF copy.</p></main>';
+}
 async function dispatchNotifications(base:string,h:Record<string,string>,id:string){
 const url=base+"/rest/v1/live_orders?id=eq."+id;
 const r=await fetch(url+"&select=*",{headers:h});if(!r.ok)throw Error("Order notification lookup failed");const o=(await r.json())[0];if(!o||o.status!=="paid")return;
@@ -10,8 +43,17 @@ const claim=await fetch(dest+"&state=eq.pending",{method:"PATCH",headers:{...h,P
 if(!claim.ok)throw Error("Notification claim failed");if(!(await claim.json()).length)continue;
 let ok=false;
 try{
-const total=((o.subtotal_cents+o.shipping_cents+o.tax_cents)/100).toFixed(2);
-if(kind==="customer_confirmation"){const lines=o.items.map((i:any)=>i.quantity+" x "+i.name).join("\n");const result=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":"live-order-"+id},body:JSON.stringify({from:"Cope's Supply <quotes@notify.shopcopessupply.com>",to:[o.customer_email],subject:"Cope's Supply — Order confirmation",text:"Thank you for your order!\nOrder reference: "+id+"\n"+lines+"\nProduct subtotal: $"+(o.subtotal_cents/100).toFixed(2)+"\nShipping: $"+(o.shipping_cents/100).toFixed(2)+"\nSales tax: $"+(o.tax_cents/100).toFixed(2)+"\nTotal paid: $"+total+"\n"+(o.fulfillment_state==="needs_review"?"Your shipping details require review. We will contact you if necessary.":"Your order is awaiting shipment. Tracking will follow when shipped.")}),signal:AbortSignal.timeout(8000)});ok=result.ok;}
+const pricing=orderPricingBreakdown(o);
+const money=(cents: number | null)=>cents==null?"Unavailable":"$"+(cents/100).toFixed(2);
+const breakdown=[
+  "Original product subtotal: "+money(pricing.original),
+  pricing.savings?"You saved "+money(pricing.savings)+" with bulk pricing.":"Bulk purchase savings: "+money(pricing.savings),
+  "Adjusted product subtotal: "+money(pricing.adjusted),
+  "Shipping charges: "+money(pricing.shipping),
+  "Sales tax: "+money(pricing.tax),
+  "Final total paid: "+money(pricing.total)
+].join("\n");
+if(kind==="customer_confirmation"){const lines=o.items.map((i:any)=>i.quantity+" x "+i.name).join("\n");const result=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":"live-order-"+id},body:JSON.stringify({from:"Cope's Supply <quotes@notify.shopcopessupply.com>",to:[o.customer_email],subject:"Cope's Supply — Order confirmation",html:paidInvoiceHtml(o,id,breakdown),text:"Thank you for your order!\nOrder reference: "+id+"\n"+lines+"\n"+breakdown+"\n"+(o.fulfillment_state==="needs_review"?"Your shipping details require review. We will contact you if necessary.":"Your order is awaiting shipment. Tracking will follow when shipped.")}),signal:AbortSignal.timeout(8000)});ok=result.ok;}
 }catch{ok=false;}
 const finish=await fetch(dest+"&state=eq.sending",{method:"PATCH",headers:h,body:JSON.stringify({state:ok?"sent":"review",sent_at:ok?new Date().toISOString():null})});if(!finish.ok)throw Error("Notification status save failed");
 if(kind==="customer_confirmation")await fetch(url,{method:"PATCH",headers:h,body:JSON.stringify({confirmation_status:ok?"sent":"failed"})});
