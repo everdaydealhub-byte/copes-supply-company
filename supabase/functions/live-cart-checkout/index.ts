@@ -42,9 +42,6 @@ const raw=await req.text();if(raw.length>20000)return out({error:"Cart too large
 const fingerprint=JSON.stringify(items.map(i=>[i.sku,i.quantity,i.pieces_per_pack,i.unit_cents]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
 const quote=input.shipping?.quote_id,rateId=input.shipping?.rate_id;
 if(typeof quote!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(quote)||typeof rateId!=="string"||rateId.length>100)return out({error:"Choose a valid live shipping quote."},400);
-const budget=await fetch(base+"/rest/v1/rpc/claim_checkout_budget",{method:"POST",headers:h,body:JSON.stringify({p_lane:"checkout",p_units:1}),signal:AbortSignal.timeout(5000)});
-if(!budget.ok)return out({error:"Checkout is temporarily unavailable. Please try again shortly."},503);
-if(await budget.json()!==true)return out({error:"The store is busy. Please try again shortly."},429);
 const id=crypto.randomUUID(),expiry=Math.floor(Date.now()/1000)+35*60;
 const reserve=await fetch(base+"/rest/v1/rpc/start_live_order",{method:"POST",headers:h,body:JSON.stringify({p_id:id,p_quote:quote,p_fingerprint:fingerprint,p_rate:rateId,p_items:items,p_subtotal:subtotal,p_pieces:pieces,p_expiry:new Date(expiry*1000).toISOString()})});
 if(!reserve.ok)return out({error:"Cart or shipping quote no longer available. Refresh shipping rates."},409);

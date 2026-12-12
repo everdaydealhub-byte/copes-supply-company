@@ -1,4 +1,3 @@
-import { hasOwnerAal2Claim } from "../_shared/owner-assurance.ts";
 import {planParcels,combineParcelRates,carrierParcel} from "./parcel-plan.js";
 const origin="https://shopcopessupply.com";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
@@ -14,7 +13,7 @@ const raw=await req.text();if(raw.length>20000)return out({error:"Cart too large
 const input=JSON.parse(raw),test=input.test===true;
 if(test){
  const a=await fetch(base+"/auth/v1/user",{headers:{apikey:Deno.env.get("SUPABASE_ANON_KEY")!,Authorization:req.headers.get("authorization")||""}});
- if(!a.ok||(await a.json()).id!=="a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4" || !hasOwnerAal2Claim(req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? ""))return out({error:"Owner sign-in required"},403);
+ if(!a.ok||(await a.json()).id!=="a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4")return out({error:"Owner sign-in required"},403);
 }else{
  const gate=await read("live_checkout_gate?id=eq.true&select=enabled");
  if(gate.length!==1||gate[0].enabled!==true)return out({error:"Store checkout is not open yet."},503);
@@ -61,11 +60,6 @@ catch(error){return out({error:String((error as Error).message)},409);}
 const senderRaw=Deno.env.get("LIVE_SHIPPING_SENDER_JSON");
 const sender=senderRaw?JSON.parse(senderRaw):test?{name:"Cope's Supply Company",city:"Smithville",state:"TN",zip:"37166",country:"US"}:null;
 if(!sender||sender.country!=="US"||sender.zip!=="37166"||(!test&&!sender.street1)||!sender.name||!sender.city||!sender.state)return out({error:"Shipping origin not verified"},503);
-if(!test){
-const budget=await fetch(base+"/rest/v1/rpc/claim_checkout_budget",{method:"POST",headers:h,body:JSON.stringify({p_lane:"shipping",p_units:parcels.length}),signal:AbortSignal.timeout(5000)});
-if(!budget.ok)return out({error:"Checkout is temporarily unavailable. Please try again shortly."},503);
-if(await budget.json()!==true)return out({error:"The store is busy. Please try again shortly."},429);
-}
 const list=await Promise.all(parcels.map(async parcel=>{
  const response=await fetch("https://api.goshippo.com/shipments/",{method:"POST",headers:{Authorization:"ShippoToken "+token,"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},body:JSON.stringify({address_from:sender,address_to:{name:address.name,street1:address.line1,street2:address.line2,city:address.city,state:address.state,zip:address.postal_code,country:"US"},parcels:[carrierParcel(parcel)],async:false}),signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw Error("Carrier quote unavailable");

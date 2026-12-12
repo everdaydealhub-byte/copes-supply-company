@@ -1,4 +1,3 @@
-import { hasOwnerAal2Claim } from "../_shared/owner-assurance.ts";
 function validAmounts(session:any,order:any){const tax=session.total_details?.amount_tax??0;return Number.isSafeInteger(tax)&&tax>=0&&session.amount_subtotal===order.subtotal_cents&&(session.total_details?.amount_shipping??0)===order.shipping_cents&&(session.total_details?.amount_discount??0)===0&&session.amount_total===order.subtotal_cents+order.shipping_cents+tax&&(order.automatic_tax_enabled?session.automatic_tax?.enabled===true&&session.automatic_tax?.status==="complete":tax===0);}
 async function confirmSandbox(base:string,h:Record<string,string>,id:string){
 try{
@@ -30,7 +29,7 @@ Deno.serve(async req=>{
  const base=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
  const auth=req.headers.get("authorization")||"";
  const user=await fetch(base+"/auth/v1/user",{headers:{apikey:anon,Authorization:auth}});
- if(!user.ok||(await user.json()).id!=="a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4" || !hasOwnerAal2Claim(req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? ""))return out({error:"Owner login required"},403);
+ if(!user.ok||(await user.json()).id!=="a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4")return out({error:"Owner login required"},403);
  const stripe=(Deno.env.get("STRIPE_TEST_SECRET_KEY")||"").trim();
  if(!/^(sk|rk)_test_/.test(stripe))return out({error:"Sandbox key unavailable"},503);
  const dbHeaders={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"};

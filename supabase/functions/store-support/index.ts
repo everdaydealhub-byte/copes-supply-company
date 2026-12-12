@@ -1,4 +1,3 @@
-import { hasOwnerAal2Claim } from "../_shared/owner-assurance.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 const site = "https://shopcopessupply.com";
@@ -59,7 +58,7 @@ async function owner(req:Request) {
     const token=req.headers.get("Authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) return false;
     const {data,error}=await db.auth.getUser(token);
-    return !error && data.user?.id===ownerId && hasOwnerAal2Claim(token);
+    return !error && data.user?.id===ownerId;
 }
 async function readBody(req:Request) {
     const reader=req.body?.getReader();
