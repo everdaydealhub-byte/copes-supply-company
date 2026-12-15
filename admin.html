@@ -159,7 +159,7 @@ header{padding:16px 20px;display:flex;align-items:center;justify-content:center;
 
 <div id="message" role="status"></div>
 
-<section id="loginPanel" class="panel">
+<section id="loginPanel" class="panel" hidden>
     <h2>Owner Login</h2>
 
     <form id="loginForm">
@@ -375,12 +375,56 @@ header{padding:16px 20px;display:flex;align-items:center;justify-content:center;
 <script src="owner-language.js"></script>
 <script>
 
+const ownerSessionLifetime = 30 * 24 * 60 * 60 * 1000;
+const ownerSessionFallback = new Map();
+const recoveryLink = new URLSearchParams(location.hash.slice(1)).get("type") === "recovery";
+let recoveryInProgress = recoveryLink;
+
+function readOwnerStorage(key) {
+    try {
+        return JSON.parse(localStorage.getItem(key));
+    } catch {
+        return ownerSessionFallback.get(key) ?? null;
+    }
+}
+
+const ownerSessionStorage = {
+    getItem(key) {
+        const saved = readOwnerStorage(key);
+        if (!saved || !Number.isFinite(saved.expiresAt) || saved.expiresAt <= Date.now()) {
+            this.removeItem(key);
+            return null;
+        }
+        return saved.value;
+    },
+    setItem(key, value) {
+        // SDK refreshes and MFA upgrades replace tokens without extending the login window.
+        const now = Date.now();
+        const previous = readOwnerStorage(key);
+        const expiresAt = Number.isFinite(previous?.expiresAt) && previous.expiresAt > now
+            ? previous.expiresAt : now + ownerSessionLifetime;
+        const saved = { value, expiresAt };
+        try {
+            localStorage.setItem(key, JSON.stringify(saved));
+        } catch {
+            ownerSessionFallback.set(key, saved);
+        }
+    },
+    removeItem(key) {
+        ownerSessionFallback.delete(key);
+        try { localStorage.removeItem(key); } catch { /* Storage may be unavailable. */ }
+    }
+};
+
 const db = window.supabase.createClient(
     "https://qpaygnrzcwtrcbumfhvi.supabase.co",
     "sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9",
     {
         auth: {
-            persistSession: false
+            persistSession: true,
+            autoRefreshToken: true,
+            storageKey: "copes-owner-auth-v1",
+            storage: ownerSessionStorage
         }
     }
 );
@@ -469,6 +513,46 @@ function showLogin() {
     el("loginPanel").hidden = false;
 }
 
+async function openOwnerDashboard() {
+    el("loginPanel").hidden = true;
+    el("dashboard").hidden = false;
+    message("Signed in successfully.");
+    window.ownerMfa.mount(db, document.querySelector("[data-mfa-area]"));
+    await loadProducts();
+    await loadQuotes();
+}
+
+async function restoreOwnerSession(session) {
+    if (recoveryInProgress || busy) return;
+
+    if (!session || session.user?.id !== OWNER_ID) {
+        showLogin();
+        return;
+    }
+
+    busy = true;
+    try {
+        const { data: userData, error: userError } = await db.auth.getUser();
+        if (userError) throw userError;
+        const { data: assurance, error: assuranceError } =
+            await db.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (assuranceError) throw assuranceError;
+        if (userData.user?.id !== OWNER_ID || assurance.currentLevel !== "aal2") {
+            await db.auth.signOut({ scope: "local" });
+            showLogin();
+            return;
+        }
+        if (!recoveryInProgress) await openOwnerDashboard();
+    } catch {
+        if (!recoveryInProgress) {
+            showLogin();
+            message("Could not restore your session. Refresh to retry or sign in again.");
+        }
+    } finally {
+        busy = false;
+    }
+}
+
 el("loginForm").addEventListener("submit", async e => {
     e.preventDefault();
 
@@ -494,14 +578,7 @@ el("loginForm").addEventListener("submit", async e => {
         }
 
         await window.ownerMfa.confirmSignIn(db);
-        el("loginPanel").hidden = true;
-        el("dashboard").hidden = false;
-
-        message("Signed in successfully.");
-        window.ownerMfa.mount(db, document.querySelector("[data-mfa-area]"));
-
-        await loadProducts();
-        await loadQuotes();
+        await openOwnerDashboard();
 
     } catch (error) {
         showLogin();
@@ -513,7 +590,7 @@ el("loginForm").addEventListener("submit", async e => {
 
 el("logoutButton").onclick = async () => {
     if (busy) return;
-    const { error } = await db.auth.signOut();
+    const { error } = await db.auth.signOut({ scope: "local" });
     showLogin();
     message(error ? error.message : "Logged out.");
 };
@@ -862,7 +939,20 @@ resetButton.onclick = async () => {
 };
 
 db.auth.onAuthStateChange((event, session) => {
+    if (event === "INITIAL_SESSION") {
+        // Run Auth calls after the SDK releases its auth-state callback lock.
+        setTimeout(() => {
+            if (recoveryLink && !session && !document.getElementById("updatePassword")) {
+                recoveryInProgress = false;
+            }
+            void restoreOwnerSession(session);
+        }, 0);
+    }
+
+    if (event === "SIGNED_OUT" && !recoveryInProgress) showLogin();
+
     if (event === "PASSWORD_RECOVERY") {
+        recoveryInProgress = true;
 
         el("loginPanel").hidden = true;
         el("dashboard").hidden = true;
@@ -907,6 +997,7 @@ db.auth.onAuthStateChange((event, session) => {
 
             await db.auth.signOut();
             panel.remove();
+            recoveryInProgress = false;
             showLogin();
             message("Password updated. Sign in with your new password.");
         };
