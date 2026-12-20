@@ -356,7 +356,11 @@
     return {x:w*(.5+Math.sin(angle)*.286),y:w*(.733+Math.cos(angle)*.116),depth,angle};
   }
 
-  function trowelArt(stage,onReady){
+  function bladeEmphasis(depth){
+    return Math.max(0,Math.min(1,(depth-.976)/.024));
+  }
+
+  function trowelArt(stage,onReady,highlightCenter){
     const createLayer = name => {
       const canvas=element("canvas","trowel-layer "+name);
       canvas.setAttribute("aria-hidden","true");
@@ -410,7 +414,7 @@
       const poses=Array.from({length:count},(_,i)=>trowelPose(w,h,rotation+i*2*Math.PI/count))
         .sort((a,b)=>a.depth-b.depth);
       const foremost=poses.at(-1);
-      const boost=foremost.depth>.976?Math.min(1,(foremost.depth-.976)/.024):0;
+      const boost=bladeEmphasis(foremost.depth);
       for(const pose of poses){
         rear.save();
         rear.translate(w*.5,w*.733);
@@ -426,8 +430,11 @@
         rear.restore();
       }
       if(boost>0){
-        const wide=w*(.158+.046*boost), length=w*(.218+.012*boost);
-        const root=w*.127;
+        const emphasis=highlightCenter?1+.24*boost:1;
+        const wide=w*(.158+.046*boost)*emphasis;
+        const standardLength=w*(.218+.012*boost);
+        const length=standardLength*emphasis;
+        const root=w*.127-(length-standardLength)/2;
         front.save();
         front.globalAlpha=boost;
         front.translate(w*.5,w*.733);
@@ -447,7 +454,7 @@
         light.addColorStop(1,"#29a2f83a");
         front.strokeStyle=light;
         front.shadowColor="#008dffb3";
-        front.shadowBlur=w*.014;
+        front.shadowBlur=w*(highlightCenter?.021:.014);
         front.lineWidth=Math.max(1,w*.0035);
         front.beginPath();
         front.moveTo(-wide*.46,root+length);
@@ -487,7 +494,7 @@
     }
     const canvas = document.createElement("canvas");
     canvas.setAttribute("aria-hidden","true");
-    const art=wheel?trowelArt(stage,draw):null;
+    const art=wheel?trowelArt(stage,draw,inlineTrowel):null;
     if(!wheel)stage.append(canvas);
     if(phoneScreed){
       region.classList.add("phone-screed-preview");
@@ -516,7 +523,7 @@
         link.addEventListener("click",event=>{
           const step=turn()/Math.min(7,links.length-page*7);
           const angle=rotation+i%7*step;
-          if(Math.cos(angle)<.98){
+          if(inlineTrowel ? bladeEmphasis((Math.cos(angle)+1)/2)===0 : Math.cos(angle)<.98){
             event.preventDefault();
             select(i%7);
           }
@@ -549,7 +556,9 @@
     if (wheel) {
       stage.append(...links);
       region.append(selected);
-      region.append(element("p","trowel-tap-hint",translate("Tap blade to shop category","Toca la aspa para ver la categor�a")));
+      region.append(inlineTrowel
+        ? element("p","trowel-swipe-hint",translate("Swipe to rotate • Tap to shop","Desliza para girar • Toca para comprar"))
+        : element("p","trowel-tap-hint",translate("Tap blade to shop category","Toca la aspa para ver la categor�a")));
       const controls = element("div","appearance-actions");
       const move = delta => select(active+delta,delta);
       stage.addEventListener("keydown",event=>{
@@ -559,10 +568,15 @@
         links[page*7+active].focus();
       });
       for(const [delta,caption] of [[-1,translate("Previous category","Categor�a anterior")],[1,translate("Next category","Siguiente categor�a")]]) {
-        const button=element("button","appearance-button",caption);button.type="button";button.onclick=()=>move(delta);controls.append(button);
+        const button=element("button","appearance-button",inlineTrowel
+          ? (delta<0?"‹ ":"")+caption+(delta>0?" ›":"") : caption);
+        button.type="button";
+        button.setAttribute("aria-label",caption);
+        button.onclick=()=>move(delta);
+        controls.append(button);
       }
       region.append(controls);
-      region.append(element("p","trowel-swipe-hint",translate("Swipe to rotate blades","Desliza para girar las aspas")));
+      if(!inlineTrowel)region.append(element("p","trowel-swipe-hint",translate("Swipe to rotate blades","Desliza para girar las aspas")));
       const pages = Math.ceil(links.length/7);
       if (pages > 1) {
         const group=element("button","appearance-button");group.type="button";
@@ -665,7 +679,9 @@
         visible.forEach((link,i)=>{
           const angle=rotation+i*turn()/visible.length;
           const pose=trowelPose(w,h,angle);
-          const inOpening=i===active&&pose.depth>.976;
+          const emphasis=bladeEmphasis(pose.depth);
+          const inOpening=emphasis>0&&(inlineTrowel||i===active);
+          if(inlineTrowel)link.style.setProperty("--blade-emphasis",String(emphasis));
           link.style.left=(inOpening?w/2+Math.sin(angle)*w*.176:pose.x)+"px";
           link.style.top=(inOpening?w*(.733+Math.cos(angle)*.165):pose.y)+"px";
           link.classList.toggle("is-in-opening",inOpening);

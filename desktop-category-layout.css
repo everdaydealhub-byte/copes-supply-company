@@ -58,3 +58,23 @@
 .screed .appearance-icon img{display:block;width:1em;height:1em;max-width:none}
 
 .screed .screed-slab-category:focus-visible{outline-offset:-3px}
+
+@media (max-width:760px){
+  .mobile-trowel-inline .appearance-stage.trowel{aspect-ratio:1/1.035}
+  .mobile-trowel-inline .trowel .appearance-link.is-in-opening{
+    width:max(64px,28%);min-height:48px;padding:2px;
+    font-size:clamp(12px,3.45vw,20px);font-weight:900;line-height:1.05;
+    overflow-wrap:normal;
+  }
+  .mobile-trowel-inline .is-in-opening .appearance-icon{
+    font-size:clamp(15px,3.9vw,24px);
+    filter:drop-shadow(0 0 4px #168ef0a6);
+  }
+  .mobile-trowel-inline .is-in-opening :is(.appearance-icon,.appearance-label){
+    opacity:var(--blade-emphasis,1);
+    transform:scale(calc(.8 + .2 * var(--blade-emphasis,1)));
+  }
+  .mobile-trowel-inline .trowel-swipe-hint{
+    margin:0 0 6px;color:#83d1ff;font-size:.875rem;font-weight:750;
+  }
+}
