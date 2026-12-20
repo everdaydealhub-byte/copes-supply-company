@@ -294,6 +294,8 @@ footer {
 }
 </style><link rel="stylesheet" href="desktop-category-layout.css?v=1">
 <script defer src="desktop-category-layout.js?v=1"></script>
+<link rel="stylesheet" href="product-videos.css">
+<script src="product-videos.js"></script>
 </head>
 <body>
 
@@ -741,11 +743,15 @@ function showProduct(p){
   if(result==="error")showCartToast(storeLanguage.t("Inventory is temporarily unavailable. Please check back."));
  };info.append(btn);
  }
+ void publishedProductVideos.then(byProduct=>{
+  const videos=window.productVideos?.section(byProduct.get(p.id));if(videos)info.append(videos);
+ });
  card.dataset.packSize=String(p.pieces||Number.MAX_SAFE_INTEGER);card.append(info);el(p.group).append(card);
 }
 const { category, categories, sortBySavedOrder } = window.catalogDisplayOrder;
 const catalogApi = "https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/";
 const catalogFetch = { headers: { apikey: "sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9" }, cache: "no-store" };
+const publishedProductVideos = window.productVideos?.published(catalogApi,catalogFetch).catch(()=>new Map()) ?? Promise.resolve(new Map());
 window.mobileStorefrontSetting = fetch(catalogApi+"storefront_category_appearance?id=eq.true&select=mobile_trowel",catalogFetch)
  .then(response=>response.ok ? response.json() : [])
  .then(rows=>rows?.[0]?.mobile_trowel===true).catch(()=>false);
@@ -837,6 +843,7 @@ try{
  const availabilityResponse=await fetch(catalogApi+"rpc/storefront_inventory_status",catalogFetch);
  if(!availabilityResponse.ok)throw Error("Inventory unavailable");
  const availability=await availabilityResponse.json();
+
  if (!availability || typeof availability!=="object" || Array.isArray(availability)) throw Error("Invalid inventory");
  const storedCart=new Map();
  for(const r of sortBySavedOrder(rows, order.get("products"), row => row.id)){
@@ -850,7 +857,7 @@ try{
   const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?storeLanguage.t("Bulk packs. Automatic pricing applies across all joint protectors in your cart."):description,price:bulkPack?bulkPack*(bulkPack===1000?9:10):price,inStock:availability[r.id]===true,image:r.image_url,group:productGrids.get(category(r).key),pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
 
   p.name=storeLanguage.productName(p.name);p.description=storeLanguage.t(p.description);
-  catalog.set(sku,p);showProduct(p);
+  p.id=r.id;catalog.set(sku,p);showProduct(p);
   if(!quote&&validQty(saved[sku]))storedCart.set(sku,saved[sku]);
  }
  if (!order.has("products")) {

@@ -145,6 +145,8 @@ header{padding:16px 20px;display:flex;align-items:center;justify-content:center;
 .alert-focus {outline:2px solid #79bfff;outline-offset:3px;scroll-margin-top:20px}
 </style><link rel="stylesheet" href="storefront-appearance.css">
 <script defer src="storefront-appearance.js"></script>
+<link rel="stylesheet" href="product-videos.css">
+<script src="product-videos.js"></script>
 </head>
 
 <body>
@@ -308,6 +310,14 @@ header{padding:16px 20px;display:flex;align-items:center;justify-content:center;
             <label>Cost per selling unit ($)
                 <input id="productCost" type="number" min="0" max="1000000" step="0.01" placeholder="Unknown">
             </label>
+
+            <fieldset id="productVideosEditor" class="product-videos">
+                <legend>How-To &amp; Product Videos</legend>
+                <div class="product-video-list"></div>
+                <button type="button" class="secondary" data-add-video disabled>Add YouTube Video</button>
+                <button type="button" data-save-videos disabled>Save Videos</button>
+                <p role="status"></p>
+            </fieldset>
 
             <button type="submit" id="saveButton">
                 Save Product
@@ -633,11 +643,14 @@ function availableProductStock(p) {
     return sharedStock === null ? null : pack ? Math.floor(sharedStock / pack) : sharedStock;
 }
 
+const productVideoEditor = window.productVideos?.editor(el("productVideosEditor"), db);
+void productVideoEditor?.open(null);
 function clearForm() {
     editingId = null;
     editingStock = null;
     imageVersion++;
     el("productForm").reset();
+    void productVideoEditor?.open(null);
     previewImage();
     el("price").value = 0;
     el("quantity").value = 0;
@@ -722,6 +735,7 @@ function editProduct(p) {
     imageVersion++;
     el("imageFile").value="";
     editingId = p.id;
+    void productVideoEditor?.open(p.id);
     editingStock = p.stock_quantity;
 
     el("sku").value = p.sku;

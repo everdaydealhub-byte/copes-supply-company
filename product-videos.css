@@ -1,0 +1,7 @@
+.product-videos { margin-block: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.product-videos h4 { margin-block: 0 0.75rem; }
+.product-videos iframe { display: block; border: 0; width: 100%; aspect-ratio: 16 / 9; background: #111; margin-bottom: 0.75rem; }
+.product-video-row { padding: 0.75rem; margin-bottom: 0.75rem; border: 1px solid currentColor; border-radius: 0.5rem; }
+.product-video-row button { margin: 0.2rem; }
+.product-video-row iframe { max-width: 38rem; margin-top: 0.75rem; }
+#productVideosEditor { margin-inline: 0; }
