@@ -98,3 +98,27 @@
     mask-image:radial-gradient(circle at 49.7% 48.7%,transparent 0 12%,#000 13%);
   }
 }
+
+@media (max-width:760px){
+  .mobile-trowel-inline .appearance-stage.trowel{container-type:inline-size}
+  .mobile-trowel-inline .trowel-spin-cue{
+    position:absolute;z-index:4;top:23%;left:66%;right:1%;pointer-events:none;
+    color:#42c3ff;text-align:center;font-size:clamp(12px,4.0cqw,21px);
+    font-weight:900;line-height:1.05;letter-spacing:.015em;
+    text-shadow:0 1px 3px #06233d;
+  }
+  .mobile-trowel-inline .trowel-spin-cue span{display:block;white-space:nowrap}
+  .mobile-trowel-inline .trowel-spin-cue svg{
+    display:block;width:clamp(34px,13vw,66px);height:auto;margin:4px auto 0;
+    fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;
+    animation:trowel-arrow-pulse 2.4s ease-in-out infinite;
+  }
+  .mobile-trowel-inline .trowel:not([data-art=ready]) .trowel-spin-cue{visibility:hidden}
+}
+@keyframes trowel-arrow-pulse{
+  0%,100%{opacity:.75;transform:translateY(0)}
+  50%{opacity:1;transform:translateY(4px)}
+}
+@media (prefers-reduced-motion:reduce){
+  .mobile-trowel-inline .trowel-spin-cue svg{animation:none}
+}

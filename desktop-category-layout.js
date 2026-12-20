@@ -506,6 +506,22 @@
       viewport.append(stage);
       region.append(viewport);
     } else region.append(stage);
+    if(inlineTrowel){
+      const cue=element("div","trowel-spin-cue");
+      cue.append(
+        element("span","",translate("SPIN BLADES","GIRA LAS ASPAS")),
+        element("span","",translate("FOR MORE","PARA VER MÁS"))
+      );
+      const ns="http://www.w3.org/2000/svg";
+      const arrow=document.createElementNS(ns,"svg");
+      arrow.setAttribute("viewBox","0 0 60 54");
+      arrow.setAttribute("aria-hidden","true");
+      const path=document.createElementNS(ns,"path");
+      path.setAttribute("d","M12 5 C42 5 49 26 31 44 M32 30 L29 46 L45 43");
+      arrow.append(path);
+      cue.append(arrow);
+      stage.append(cue);
+    }
     const options = element("div","appearance-links");
     const selected = element("p","appearance-selected");
     selected.setAttribute("aria-live","polite");
@@ -573,7 +589,7 @@
       stage.append(...links);
       region.append(selected);
       region.append(inlineTrowel
-        ? element("p","trowel-swipe-hint",translate("Swipe to rotate • Tap to shop","Desliza para girar • Toca para comprar"))
+        ? element("p","trowel-swipe-hint",translate("Tap blade to shop.","Toca el aspa para comprar."))
         : element("p","trowel-tap-hint",translate("Tap blade to shop category","Toca la aspa para ver la categor�a")));
       const controls = element("div","appearance-actions");
       const move = delta => select(active+delta,delta);
