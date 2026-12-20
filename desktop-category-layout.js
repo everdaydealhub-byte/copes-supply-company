@@ -509,6 +509,15 @@
     const options = element("div","appearance-links");
     const selected = element("p","appearance-selected");
     selected.setAttribute("aria-live","polite");
+    const productArt = new Map([
+      ["power trowel blades", "combination-blades"],
+      ["concrete finishing tools", "finishing-tools"],
+      ["diamond blades & skid plates", "diamond-blade"],
+      ["joint protectors", "joint-protectors"],
+      ["equipment replacement parts", "replacement-parts"],
+      ["jobsite tools & accessories", "jobsite-accessories"],
+      ["chop saw blades", "cutoff-wheel"]
+    ]);
     const links = cards.map((card,i) => {
       const title = card.querySelector("h3")?.textContent.trim() || card.textContent.trim();
       const icon = card.querySelector(".emoji")?.textContent.trim() || "?";
@@ -517,7 +526,14 @@
       image.setAttribute("aria-hidden","true");
       link.href=card.href;
       link.setAttribute("aria-label",title);
-      link.append(image,element("span","appearance-label",title));
+      const product = inlineTrowel && productArt.get(card.dataset.categoryKey);
+      if(product){
+        const photo=element("img","trowel-product-photo"+(product==="cutoff-wheel"?" trowel-cutoff-wheel":""));
+        photo.src=product==="cutoff-wheel"?"assets/share-chop-saw-blade.jpg":"trowel-assets/categories/"+product+".webp";
+        photo.alt="";
+        photo.draggable=false;
+        link.append(photo);
+      } else link.append(image,element("span","appearance-label",title));
       if (wheel) {
         link.addEventListener("focus",()=>{if(link.matches(":focus-visible") && active!==i%7)select(i%7);});
         link.addEventListener("click",event=>{
@@ -681,7 +697,10 @@
           const pose=trowelPose(w,h,angle);
           const emphasis=bladeEmphasis(pose.depth);
           const inOpening=emphasis>0&&(inlineTrowel||i===active);
-          if(inlineTrowel)link.style.setProperty("--blade-emphasis",String(emphasis));
+          if(inlineTrowel){
+            link.style.setProperty("--blade-emphasis",String(emphasis));
+            link.style.setProperty("--product-visibility",String(Math.max(0,Math.min(1,(pose.depth-.86)/.11))));
+          }
           link.style.left=(inOpening?w/2+Math.sin(angle)*w*.176:pose.x)+"px";
           link.style.top=(inOpening?w*(.733+Math.cos(angle)*.165):pose.y)+"px";
           link.classList.toggle("is-in-opening",inOpening);
@@ -689,7 +708,9 @@
           if(i===active)link.setAttribute("aria-current","true");
           else link.removeAttribute("aria-current");
         });
-        selected.textContent=visible[active].getAttribute("aria-label");
+        const displayed=inlineTrowel ? visible.find(link=>link.classList.contains("is-in-opening")) || visible[active] : visible[active];
+        const categoryName=displayed.getAttribute("aria-label");
+        if(selected.textContent!==categoryName)selected.textContent=categoryName;
       } else {
         if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
         const ctx=canvas.getContext("2d");

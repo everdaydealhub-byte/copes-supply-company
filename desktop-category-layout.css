@@ -78,3 +78,23 @@
     margin:0 0 6px;color:#83d1ff;font-size:.875rem;font-weight:750;
   }
 }
+
+@media (max-width:760px){
+  .mobile-trowel-inline .appearance-selected{
+    position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;
+    margin:0 0 4px;padding-inline:8px;color:#eef5ff;
+    font-size:clamp(17px,4.7vw,23px);font-weight:850;line-height:1.2;
+  }
+  .mobile-trowel-inline .trowel-product-photo{
+    width:clamp(46px,16vw,80px);height:clamp(37px,12vw,60px);
+    object-fit:contain;pointer-events:none;
+    opacity:var(--product-visibility,0);
+    transform:scale(calc(1 + .25 * var(--blade-emphasis,0)));
+    filter:drop-shadow(0 2px 2px #0008);
+  }
+  .mobile-trowel-inline .trowel-cutoff-wheel{
+    width:clamp(40px,12vw,62px);height:clamp(40px,12vw,62px);
+    clip-path:circle(48.5% at 49.6% 49.6%);
+    mask-image:radial-gradient(circle at 49.7% 48.7%,transparent 0 12%,#000 13%);
+  }
+}
