@@ -16,10 +16,10 @@
   const title=next==='register'?t('Create an account','Crear una cuenta'):next==='forgot'?t('Reset your password','Restablecer contraseña'):next==='recover'?t('Choose a new password','Elige una contraseña nueva'):t('Sign in','Iniciar sesión');
   const card=panel(title),form=node('form'),email=node('input'),password=node('input'),result=node('p');result.setAttribute('role','status');
   email.type='email';email.required=true;email.maxLength=254;email.autocomplete='email';
-  password.type='password';password.required=true;password.autocomplete=next==='login'?'current-password':'new-password';password.minLength=next==='login'?1:12;password.maxLength=128;
+  password.type='password';password.required=true;password.autocomplete=next==='login'?'current-password':'new-password';password.minLength=next==='login'?1:12;password.maxLength=72;
   if(next!=='recover')form.append(field(t('Email address','Correo electrónico'),email));
   if(next!=='forgot')form.append(field(t(next==='recover'?'New password':'Password',next==='recover'?'Nueva contraseña':'Contraseña'),password));
-  if(next==='register'||next==='recover')form.append(node('p',t('Use at least 12 characters.','Usa al menos 12 caracteres.'),'account-note'));
+  if(next==='register'||next==='recover')form.append(node('p',t('Use 12–72 characters (up to 72 UTF-8 bytes).','Usa de 12 a 72 caracteres (hasta 72 bytes UTF-8).'),'account-note'));
   const submit=node('button',next==='forgot'?t('Send recovery email','Enviar correo de recuperación'):next==='recover'?t('Save new password','Guardar nueva contraseña'):title);submit.type='submit';form.append(submit,result);card.append(form);
   if(next!=='recover'){
    const actions=node('div',undefined,'account-actions');
@@ -31,6 +31,7 @@
   form.onsubmit=async event=>{
    event.preventDefault();if(busy)return;busy=true;submit.disabled=true;result.textContent=t('Working…','Procesando…');
    try{
+    if(next==='recover'&&new TextEncoder().encode(password.value).length>72){result.textContent=t('Use at most 72 UTF-8 bytes.','Usa hasta 72 bytes UTF-8.');return;}
     if(next==='login'){
      const r=await db.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(r.error)throw Error();
      const user=await api.verify(db);if(!user){await db.auth.signOut({scope:'local'});throw Error();}account={db,user};await showDashboard();
