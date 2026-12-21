@@ -1,0 +1,29 @@
+name: Storefront synthetic browser checks
+on:
+  push:
+    branches:
+      - 'work/support-attachment-retention-stage-3'
+      - 'work/customer-accounts-stage-4'
+      - 'work/checkout-policy-stage-5'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --ignore-scripts --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Run only relevant synthetic fixtures
+        env:
+          STORE_ROOT: .
+        run: |
+          case "$GITHUB_REF_NAME" in
+            work/support-attachment-retention-stage-3) node tests/support-attachment-browser.mjs ;;
+            work/customer-accounts-stage-4) node tests/customer-accounts-browser.mjs ;;
+            work/checkout-policy-stage-5) node tests/checkout-policy-browser.mjs ;;
+            *) echo "Unknown test branch"; exit 1 ;;
+          esac
