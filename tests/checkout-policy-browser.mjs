@@ -41,11 +41,11 @@ try{
   const {page:q}=await fixture(width,height,true,locale);
   const ack=q.locator('#checkout-policy-ack'),button=q.locator('#live-checkout-button');
   assert.equal(await ack.isEnabled(),false);assert.equal(await button.isEnabled(),false);
-  for(const [name,value] of Object.entries({name:'Synthetic Fixture',line1:'123 Fixture Street',city:'Fixture City',zip:'00000'}))await q.locator('#live-address-form [name="'+name+'"]').fill(value);
+  for(const [name,value] of Object.entries({name:'Synthetic Fixture',line1:'123 Fixture Street',city:'Fixture City',postal_code:'00000'}))await q.locator('#live-address-form [name="'+name+'"]').fill(value);
   await q.locator('#live-address-form [name="state"]').selectOption('TN');
   await selectShipping(q);await ack.check();assert.equal(await button.isEnabled(),true);
   await ack.uncheck();assert.equal(await button.isEnabled(),false);await ack.check();assert.equal(await button.isEnabled(),true);
-  await q.locator('#live-address-form [name="zip"]').fill('00001');
+  await q.locator('#live-address-form [name="postal_code"]').fill('00001');
   assert.equal(await ack.isChecked(),false);assert.equal(await ack.isEnabled(),false);assert.equal(await button.isEnabled(),false);
   await selectShipping(q);await ack.check();assert.equal(await button.isEnabled(),true);
   await button.click();await q.waitForFunction(()=>document.querySelector('#live-checkout-status').textContent.includes('Synthetic checkout stopped'));
