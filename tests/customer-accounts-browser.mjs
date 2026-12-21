@@ -44,12 +44,15 @@ async function fixture(width,height,guest=false){
    const result=rows.filter(matches);if(d.method==='delete')backend[k]=rows.filter(r=>!matches(r));return route.fulfill({json:{data:result}});
   }
   if(u.pathname.includes('/rest/v1/storefront_customer_account_gate'))return route.fulfill({json:[{enabled:opened}]});
-  if(u.pathname.includes('/rest/v1/products'))return route.fulfill({json:[{sku:'fixture-sku',name:'Fixture product'}]});
+  if(u.pathname.endsWith('/rpc/storefront_inventory_status'))return route.fulfill({json:{'fixture-id':true}});
+  if(u.pathname.endsWith('/rpc/storefront_cart_available'))return route.fulfill({json:true});
+  if(u.pathname.includes('/rest/v1/products'))return route.fulfill({json:[{id:'fixture-id',sku:'fixture-sku',name:'Fixture product',category:'chop saw blades',description:'Fixture',price:12.99,image_url:null,out_of_stock:false}]});
+  if(u.pathname.includes('/rest/v1/'))return route.fulfill({json:[]});
   if(u.hostname!=='fixture.invalid')return route.fulfill({status:404,body:''});
   if(u.pathname.includes('vendor/supabase-js'))return route.fulfill({contentType:'text/javascript',body:mock});
   const file=decodeURIComponent(u.pathname).replace(/^\/+/,'');
-  if(!['account.html','customer-account-core.js','customer-account.js','customer-account.css','store-language.js'].includes(file))return route.fulfill({status:404});
-  return route.fulfill({body:await fs.readFile(path.join(root,file)),contentType:file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':'text/javascript'});
+  if(!/^[a-z0-9_.-]+\.(html|css|js|mjs)$/i.test(file))return route.fulfill({status:404});
+  try{return route.fulfill({body:await fs.readFile(path.join(root,file)),contentType:file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':'text/javascript'});}catch{return route.fulfill({status:404});}
  });
  const page=await context.newPage();page.on('pageerror',e=>{console.error(e);});return {context,page};
 }
@@ -75,7 +78,16 @@ try{
  assert.equal(await p.evaluate(()=>localStorage.getItem('copes-owner-auth-v1')),'owner-fixture-unchanged');assert.equal(await p.evaluate(()=>localStorage.getItem('copes-cart-v2')),'{"fixture-sku":2}');
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  console.log('PASS 390 mobile registration, recovery, login, guest merge, favorites, saved address, owner and guest storage isolation');
- const desktop=await fixture(1300,900);p=desktop.page;await p.goto('https://fixture.invalid/account.html');await login(p);await visible(p,'Fixture product × 2');assert.equal(await p.getByLabel('Full name').inputValue(),'Synthetic Customer');await p.getByRole('button',{name:'Sign out'}).click();await p.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+ await p.goto('https://fixture.invalid/index.html#cart');await p.locator('#cart-items .cart-row').waitFor();
+ await p.waitForFunction(()=>document.querySelector('#customer-cart-mode').textContent.includes('Signed-in cart'));
+ assert.equal(await p.locator('#cart-items .cart-input').inputValue(),'2');
+ await p.locator('#cart-items .cart-input').fill('3');await p.locator('#cart-items .cart-input').press('Tab');
+ await p.waitForFunction(()=>document.querySelector('#cart-items .cart-input')?.value==='3'&&document.querySelector('#cart-count')?.textContent==='3');
+ assert.equal(backend.cart.find(r=>r.user_id==='customer-a').quantity,3);
+ assert.equal(await p.evaluate(()=>localStorage.getItem('copes-cart-v2')),'{"fixture-sku":2}');
+ assert.equal(await p.locator('#live-checkout-button').isEnabled(),false);
+ console.log('PASS mobile actual storefront cart quantity updates the saved account without altering guest cart');
+ const desktop=await fixture(1300,900);p=desktop.page;await p.goto('https://fixture.invalid/account.html');await login(p);await visible(p,'Fixture product × 3');assert.equal(await p.getByLabel('Full name').inputValue(),'Synthetic Customer');await p.goto('https://fixture.invalid/index.html#cart');await p.locator('#cart-items .cart-row').waitFor();assert.equal(await p.locator('#cart-items .cart-input').inputValue(),'3');await p.locator('#cart-items .cart-remove').click();await p.locator('#cart-items .cart-row').waitFor({state:'detached'});assert.equal(backend.cart.find(r=>r.user_id==='customer-a'),undefined);await p.goto('https://fixture.invalid/account.html');await visible(p,'Saved cart');await p.getByRole('button',{name:'Sign out'}).click();await p.getByRole('button',{name:'Sign in',exact:true}).waitFor();
  await login(p,'second@example.invalid');await visible(p,'Your saved cart is empty.');assert.equal(await p.getByLabel('Full name').inputValue(),'');await p.getByRole('button',{name:'Sign out'}).click();assert.equal(await p.locator('#customer-dashboard').isVisible(),false);
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  console.log('PASS 1300 desktop cross-device saved cart and address, account separation and logout');
