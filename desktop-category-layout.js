@@ -568,6 +568,7 @@
       const count=Math.min(7,links.length-page*7);
       const step=turn()/count;
       active=(index+count)%count;
+      if(!preview)window.copeStoreNavigation?.rememberBlade(links[page*7+active]?.hash);
       const start=rotation;
       let destination=-active*step;
       destination+=Math.round((start-destination)/turn())*turn();
@@ -585,6 +586,7 @@
       frame=requestAnimationFrame(animate);
     }
     let slabLinks=[];
+    if(wheel && !preview){const wanted=window.copeStoreNavigation?.selectedBlade();const idx=links.findIndex(link=>link.hash===wanted);if(idx>=0){page=Math.floor(idx/7);active=idx%7;rotation=-active*turn()/Math.min(7,links.length-page*7);}}
     if (wheel) {
       stage.append(...links);
       region.append(selected);

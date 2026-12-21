@@ -1,6 +1,16 @@
 (() => {
     "use strict";
     const messages={
+"Back":"Atrás",
+"Pack size":"Tamaño del paquete",
+"Privacy Policy":"Política de privacidad",
+"Terms & Conditions":"Términos y condiciones",
+"Payment Security":"Seguridad de pagos",
+"Store information":"Información de la tienda",
+"Customer Support":"Atención al cliente",
+"No reviews yet":"Todavía no hay reseñas",
+"In stock":"Disponible",
+
     "Share":"Compartir",
     "Share Website":"Compartir sitio web",
     "Ask a Concrete Professional":"Consulta a un profesional del concreto",

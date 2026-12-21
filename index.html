@@ -293,7 +293,7 @@ footer {
   #category-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 </style><link rel="stylesheet" href="desktop-category-layout.css?v=4">
-<script defer src="desktop-category-layout.js?v=4"></script>
+<script defer src="desktop-category-layout.js?v=5"></script><link rel="stylesheet" href="store-navigation.css?v=1">
 <link rel="stylesheet" href="product-videos.css">
 <script src="product-videos.js"></script>
 </head>
@@ -304,15 +304,13 @@ footer {
     <span aria-hidden="true"></span>
   </button>
   <div id="mobile-nav-links" hidden></div>
+  <button type="button" id="store-back" hidden><span aria-hidden="true">←</span><span data-back-label>Back</span></button>
   <a href="#home">Home</a>
   <a href="#categories">Shop</a>
-  <a href="#chop-saw-blades">Chop Saw Blades</a>
   <a id="store-nav-cart" href="#cart">Cart (<span id="cart-count">0</span>)</a>
   <button type="button" id="share-website" class="store-share-button" aria-label="Share Website"><span class="store-share-icon" aria-hidden="true">↗</span><span class="store-share-label">Share</span></button>
   <a href="reviews.html">Customer Reviews</a>
-  <a href="#about">About Us</a>
   <a href="#support">Customer Support</a>
-  <a href="support.html">Ask a Concrete Professional</a>
 <label class="site-language"><span>English / Español</span><select id="store-language" aria-label="English / Español"><option value="en" lang="en">English</option><option value="es-MX" lang="es-MX">Español</option></select></label></nav>
 <div id="cart-toast" class="cart-toast" role="status" aria-atomic="true"></div>
 <p id="checkout-return" class="checkout-return" hidden><span id="checkout-return-message" role="status"></span> <a href="#cart">View Cart</a></p>
@@ -339,9 +337,7 @@ footer {
   and equipment replacement parts.
 </p>
 
-<a href="#categories" class="button">
-  Explore Our Products
-</a>
+
 </div>
 
 <section id="categories">
@@ -482,13 +478,13 @@ footer {
         <img id="maintenance-channel-avatar" hidden alt="" width="56" height="56" loading="lazy">
         <strong id="maintenance-channel-name"></strong>
       </span>
+      <span class="channel-action">Visit Our YouTube Channel</span>
     </a>
-    <a id="maintenance-channel" class="button" hidden target="_blank" rel="noopener noreferrer">Visit Our YouTube Channel</a>
   </div>
   <ul id="maintenance-videos" class="grid" hidden></ul>
 </section>
 
-<section id="about">
+<section id="about" class="store-policy" data-policy-view hidden>
   <h2>About Cope's Supply Company</h2>
 
   <div class="about">
@@ -528,36 +524,32 @@ footer {
   </div>
 </section>
 
-<section id="support">
-<h2>Customer Support &amp; Store Information</h2>
-<div class="about" style="text-align:left">
-<h3>Contact Us</h3><p>Cope's Supply Company is based in Tennessee, USA. For product questions, order assistance, bulk quotes or returns, email <a style="color:#83c8ff;overflow-wrap:anywhere" href="mailto:everdaydealhub@gmail.com">everdaydealhub@gmail.com</a>. Include your order number if applicable.</p>
+<section id="support" class="store-policy" data-policy-view hidden><h2>Customer Support</h2><p><a class="shop-link" href="#contact">Contact Us</a></p><p><a class="shop-link" href="support.html">Ask a Concrete Professional</a></p><p><a class="shop-link" href="#shipping">Shipping &amp; Delivery</a> · <a class="shop-link" href="#returns">Returns &amp; Refunds</a></p></section>
+<section id="contact" class="store-policy" data-policy-view hidden><h2>Contact Us</h2><p>Cope's Supply Company is based in Tennessee, USA. For product questions, order assistance, bulk quotes or returns, email <a style="color:#83c8ff;overflow-wrap:anywhere" href="mailto:everdaydealhub@gmail.com">everdaydealhub@gmail.com</a>. Include your order number if applicable.</p>
 <p><a class="shop-link" href="support.html">Ask a Concrete Professional</a></p>
-<h3 id="shipping">Shipping &amp; Delivery</h3>
+</section>
+<section id="shipping" class="store-policy" data-policy-view hidden><h2>Shipping &amp; Delivery</h2>
 <p>Once online ordering opens, we aim to process orders within 1–3 business days. Carrier transit time is additional. Shipping costs will be calculated at checkout before payment. Contact us for bulk orders and special shipping requirements. Online checkout is currently closed while shipping is being configured.</p>
-<h3 id="returns">Returns &amp; Refunds</h3>
+</section>
+<section id="returns" class="store-policy" data-policy-view hidden><h2>Returns &amp; Refunds</h2>
 <p>Returns may be requested within 30 days of delivery. For ordinary returns, products must be unused and in their original condition. Email customer support with your order number before sending anything back.</p>
 <p>If you receive a defective or incorrect product, contact us for a replacement or refund. We cover return shipping for incorrect or defective items when a return is required. If you ordered the wrong item or changed your mind, you are responsible for return shipping. No restocking fee applies.</p>
 <p>Approved refunds will be issued to the original payment method. Your payment provider may require additional time to post the refund.</p>
-<h3 id="privacy">Privacy</h3>
+</section>
+<section id="privacy" class="store-policy" data-policy-view hidden><h2>Privacy</h2>
 <p>We use information you provide, such as your name, email, shipping and billing details and order information, to process purchases, fulfill orders, respond to inquiries, prevent fraud and meet recordkeeping obligations. Our website hosting and inventory providers may process technical information necessary to operate the website.</p>
 <p>When checkout opens, payments will be handled by Stripe and shipping details will be shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p>
 <p>For questions about your personal information or to request access, correction or deletion where applicable, contact <a style="color:#83c8ff;overflow-wrap:anywhere" href="mailto:everdaydealhub@gmail.com">everdaydealhub@gmail.com</a>. Information may be retained as needed to fulfill orders, resolve disputes and meet legal obligations. This notice will be updated if our data practices change.</p>
-<h3 id="terms">Terms of Sale</h3>
+</section>
+<section id="terms" class="store-policy" data-policy-view hidden><h2>Terms of Sale</h2>
 <p>Prices are in US dollars. Applicable sales tax and shipping charges will be shown before payment. Products are subject to availability. Bulk quantity discounts may be available; contact us for a quote.</p>
 <p>Check product dimensions, compatibility and intended use before ordering. Follow equipment manufacturer instructions and applicable safety precautions. Our shipping and return policies above apply to online orders. Nothing in these terms limits rights that cannot lawfully be waived.</p>
 <p>Online checkout is not yet open. Product previews are not an offer to complete an online purchase until ordering is enabled.</p>
-</div></section>
-<footer>
-<p><a href="#support" style="color:#83c8ff">Contact</a> · <a href="#shipping" style="color:#83c8ff">Shipping</a> · <a href="#returns" style="color:#83c8ff">Returns</a> · <a href="#privacy" style="color:#83c8ff">Privacy</a> · <a href="#terms" style="color:#83c8ff">Terms</a></p>
-  <strong>COPE'S SUPPLY COMPANY</strong>
-  <p>Concrete Tools & Equipment Supplies</p>
-  <p>Quality Products. Honest Prices.</p>
-  <p>Proudly Based in Tennessee, USA</p>
-  <p>&copy; 2026 Cope's Supply Company.</p>
-</footer>
+</section>
+<section id="payment-security" class="store-policy" data-policy-view hidden><h2>Payment Security</h2><p>When checkout opens, payments will be handled by Stripe and shipping details will be shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p></section>
+<footer><div class="store-footer-links" aria-label="Store information"><a href="#contact">Contact Us</a><a href="#about">About Us</a><a href="#shipping">Shipping &amp; Delivery</a><a href="#returns">Returns &amp; Refunds</a><a href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="#payment-security">Payment Security</a><a href="#support">Customer Support</a></div><strong>COPE'S SUPPLY COMPANY</strong><p><span>Proudly Based in Tennessee, USA</span> · <span>&copy; 2026 Cope's Supply Company.</span></p></footer>
 
-<script src="store-language.js?v=share-1"></script>
+<script src="store-language.js?v=stage-1"></script>
 <script>
 (() => {
  const nav=document.getElementById("store-nav");
@@ -606,7 +598,7 @@ footer {
  syncLayout();
 })();
 </script>
-<script type="module" src="maintenance-videos.mjs?v=preview-1"></script>
+<script type="module" src="maintenance-videos.mjs?v=stage-1"></script>
 <script src="catalog-display-order.js"></script>
 <script>
 (async function(){
@@ -721,7 +713,7 @@ function render(){invalidateShipping();
 function showProduct(p){
  const card=node("article",undefined,"product");
  const src=safeImage(p.image);if(src){const img=node("img");img.src=src;img.alt=p.name;img.loading="lazy";img.style.cssText="display:block;width:100%;height:250px;object-fit:contain;background:white";img.onerror=()=>img.remove();card.append(img);}
- const info=node("div",undefined,"product-info");info.append(node("h3",p.name),node("p",p.description));const reviewLink=node("a",storeLanguage.t("Product details & reviews"),"shop-link");reviewLink.href="reviews.html?sku="+encodeURIComponent(p.sku);info.append(reviewLink);const ratingLabel=node("p","");ratingLabel.dataset.reviewSku=p.sku;ratingLabel.style.color="#ffce65";info.append(ratingLabel);
+ const info=node("div",undefined,"product-info");info.append(node("h3",p.name),node("p",p.description));const reviewLink=node("a",storeLanguage.t("Product details & reviews"),"shop-link");reviewLink.href="reviews.html?sku="+encodeURIComponent(p.sku);reviewLink.dataset.storeProductLink="";info.append(reviewLink);const ratingLabel=node("p","");ratingLabel.dataset.reviewSku=p.sku;ratingLabel.style.color="#ffce65";info.append(ratingLabel);
  if(p.quote){const a=node("a",storeLanguage.t("Request Bulk Quote"),"button");a.href="#bulk-quote";info.append(a);}
  else{
  info.append(node("p",money(p.price),"cart-price"),node("p",p.inStock?(document.documentElement.lang==="es-MX"?"Disponible":"In stock"):storeLanguage.t("Out of stock"),"coming"));
@@ -747,6 +739,47 @@ function showProduct(p){
   const videos=window.productVideos?.section(byProduct.get(p.id));if(videos)info.append(videos);
  });
  card.dataset.packSize=String(p.pieces||Number.MAX_SAFE_INTEGER);card.append(info);el(p.group).append(card);
+}
+function showJointPacks(packs){
+ if(!packs.length)return;
+ packs.sort((a,b)=>a.pieces-b.pieces);
+ const shared=packs.find(p=>p.pieces===100)||packs[0];
+ const card=node("article",undefined,"product joint-shared");
+ const src=safeImage(shared.image)||packs.map(p=>safeImage(p.image)).find(Boolean);
+ if(src){const img=node("img");img.src=src;img.alt=storeLanguage.t("Concrete Joint Protectors");img.loading="lazy";img.style.cssText="display:block;width:100%;height:250px;object-fit:contain;background:white";card.append(img);}
+ const info=node("div",undefined,"product-info");info.append(node("h3",storeLanguage.t("Concrete Joint Protectors")),node("p",shared.description));
+ const options=node("div",undefined,"joint-options"),packLabel=node("label",storeLanguage.t("Pack size")),select=node("select");
+ select.setAttribute("aria-label",storeLanguage.t("Pack size"));
+ for(const pack of packs){const option=node("option",pack.pieces.toLocaleString("en-US"));option.value=pack.sku;select.append(option);}
+ select.value=shared.sku;packLabel.append(select);
+ const qtyLabel=node("label",storeLanguage.t("Quantity ")),qty=node("input");qty.type="number";qty.min="1";qty.max="100000";qty.step="1";qty.value="1";qty.className="cart-input";qtyLabel.append(qty);options.append(packLabel,qtyLabel);info.append(options);
+ const price=node("p","","cart-price"),availability=node("p","","coming"),btn=node("button",storeLanguage.t("Add to Cart"),"button cart-button");
+ btn.type="button";const review=node("a",storeLanguage.t("Product details & reviews"),"shop-link");review.dataset.storeProductLink="";
+ const status=node("p","");status.style.color="#ffce65";let busy=false;
+ function drawPack(){
+  const p=catalog.get(select.value);price.textContent=money(p.price);
+  availability.textContent=p.inStock?storeLanguage.t("In stock"):storeLanguage.t("Out of stock");
+  qty.disabled=!p.inStock||busy;btn.disabled=!p.inStock||busy;select.disabled=busy;
+  review.href="reviews.html?sku="+encodeURIComponent(p.sku);status.dataset.reviewSku=p.sku;status.textContent="";
+ }
+ select.addEventListener("change",drawPack);
+ btn.onclick=async()=>{
+  if(busy)return;const p=catalog.get(select.value),q=Number(qty.value);
+  if(!validQty(q)){qty.reportValidity();return;}
+  const combined=(cart.get(p.sku)||0)+q;busy=true;drawPack();
+  const result=validQty(combined)?await updateCart(p.sku,combined):"unavailable";
+  busy=false;drawPack();
+  if(result==="ok")showCartToast(storeLanguage.t("Added to Cart"));
+  else if(result==="unavailable")showCartToast(storeLanguage.t("Not enough stock for the combined cart quantity."));
+  else if(result==="error")showCartToast(storeLanguage.t("Inventory is temporarily unavailable. Please check back."));
+ };
+ info.append(price,availability,btn,review,status);
+ void publishedProductVideos.then(byProduct=>{
+  const videos=new Map();
+  for(const p of [shared,...packs])for(const video of byProduct.get(p.id)||[])if(!videos.has(video.id))videos.set(video.id,video);
+  const section=window.productVideos?.section([...videos.values()]);if(section)info.append(section);
+ });
+ card.dataset.packSize="0";card.append(info);el("joint-catalog").append(card);drawPack();
 }
 const { category, categories, sortBySavedOrder } = window.catalogDisplayOrder;
 const catalogApi = "https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/";
@@ -857,10 +890,11 @@ try{
   const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?storeLanguage.t("Bulk packs. Automatic pricing applies across all joint protectors in your cart."):description,price:bulkPack?bulkPack*(bulkPack===1000?9:10):price,inStock:availability[r.id]===true,image:r.image_url,group:productGrids.get(category(r).key),pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
 
   p.name=storeLanguage.productName(p.name);p.description=storeLanguage.t(p.description);
-  p.id=r.id;catalog.set(sku,p);showProduct(p);
+  p.id=r.id;catalog.set(sku,p);if(!p.pieces||p.group!=="joint-catalog")showProduct(p);
   if(!quote&&validQty(saved[sku]))storedCart.set(sku,saved[sku]);
  }
- if (!order.has("products")) {
+ showJointPacks([...catalog.values()].filter(p=>p.group==="joint-catalog"&&p.pieces));
+  if (!order.has("products")) {
   const jointGrid = el("joint-catalog");
   for (const card of [...jointGrid.children].sort((a, b) => Number(a.dataset.packSize) - Number(b.dataset.packSize))) jointGrid.append(card);
  }
@@ -890,27 +924,19 @@ try{
 </script><script>
 (function(){
 const fixedViews = ["joint-protectors", "chop-saw-blades", "bulk-quote", "cart"];
-function isShopView(id) {
- return fixedViews.includes(id) || document.getElementById(id)?.hasAttribute("data-catalog-view");
-}
-function showShopView(scroll) {
+function showShopView() {
  const target = location.hash.slice(1);
- const views = [...fixedViews.map(id => document.getElementById(id)), ...document.querySelectorAll("[data-catalog-view]")];
- for (const view of views) view.hidden = view.id !== target;
- for (const link of document.querySelectorAll(".category-link[aria-controls]")) {
-  link.setAttribute("aria-expanded", String(link.getAttribute("aria-controls") === target));
- }
- if (isShopView(target) && scroll) requestAnimationFrame(() => document.getElementById(target).scrollIntoView({block:"start"}));
+ const routed = [...fixedViews.map(id => document.getElementById(id)), ...document.querySelectorAll("[data-catalog-view],[data-policy-view]")];
+ const shop = fixedViews.includes(target) || target.startsWith("catalog-") || routed.some(view=>view.id===target);
+ for(const id of ["home","categories","maintenance-tips"])document.getElementById(id).hidden=shop;
+ for(const view of routed)view.hidden = view.id !== target;
+ for(const link of document.querySelectorAll(".category-link[aria-controls]"))link.setAttribute("aria-expanded",String(link.getAttribute("aria-controls")===target));
 }
-window.addEventListener("hashchange", () => showShopView(true));
-window.addEventListener("catalog-views-ready", () => showShopView(location.hash.startsWith("#catalog-")));
-document.addEventListener("click", event => {
- const link = event.target.closest("a[href^='#']");
- if (link && link.hash === location.hash && isShopView(link.hash.slice(1))) showShopView(true);
-});
-showShopView(true);
+window.addEventListener("hashchange",showShopView);
+window.addEventListener("catalog-views-ready",()=>{showShopView();window.copeStoreNavigation?.catalogReady();});
+showShopView();
 })();
 </script><script>
-(async()=>{try{const base="https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":"No reviews yet";}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
-</script><script type="module" src="store-share.mjs"></script><script src="shopping-referral.js"></script></body>
+(async()=>{try{const base="https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":storeLanguage.t("No reviews yet");}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
+</script><script src="store-navigation.js?v=1"></script><script type="module" src="store-share.mjs"></script><script src="shopping-referral.js"></script></body>
 </html>
