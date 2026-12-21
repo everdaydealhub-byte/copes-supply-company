@@ -1,0 +1,5 @@
+.category-picture{display:block;width:min(100%,720px);height:auto;max-height:340px;object-fit:contain;background:#101a27;border:1px solid #294768;border-radius:12px;margin:12px auto 20px}
+.category-picture[hidden]{display:none!important}
+#category-picture-form{margin-top:24px;padding-top:16px;border-top:1px solid #58718a}
+#category-picture-form .category-picture{max-width:360px}
+@media(max-width:760px){.category-picture{max-height:220px;margin-block:10px 16px}}
