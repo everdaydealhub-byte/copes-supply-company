@@ -147,7 +147,7 @@ header{padding:16px 20px;display:flex;align-items:center;justify-content:center;
 <script defer src="storefront-appearance.js"></script>
 <link rel="stylesheet" href="product-videos.css">
 <script src="product-videos.js"></script>
-</head>
+<link rel="stylesheet" href="category-pictures.css?v=1"></head>
 
 <body>
 
@@ -208,6 +208,17 @@ header{padding:16px 20px;display:flex;align-items:center;justify-content:center;
   </select>
   <button type="submit" disabled>Save mobile layout</button>
   <p id="mobile-category-status" role="status"></p>
+</form>
+<form id="category-picture-form">
+  <h3>Category Pictures</h3>
+  <label for="category-picture-choice">Product category</label>
+  <select id="category-picture-choice" disabled></select>
+  <img class="category-picture" alt="Current category picture" hidden>
+  <label for="category-picture-file">Choose picture from phone, tablet or computer</label>
+  <input id="category-picture-file" type="file" accept="image/jpeg,image/png,image/webp" disabled>
+  <button type="submit" disabled>Save Category Picture</button>
+  <button type="button" class="secondary" data-remove-category-picture disabled>Remove Picture</button>
+  <p role="status"></p>
 </form>
 </section><section class="owner-view" data-owner-view="reviews" hidden><h2>Customer Reviews</h2><p>Publish genuine reviews regardless of rating. Reject only spam, abuse, private information or other policy violations.</p><button type="button" id="reviewRefresh">Refresh reviews</button><p id="reviewStatus" role="status"></p><div id="reviewList"></div></section><section class="owner-view" data-owner-view="orders" hidden><div class="panel"><h2>Live Business Orders</h2><p id="liveGateStatus" role="status">Public checkout remains closed until live integration is verified.</p><button type="button" id="liveOrdersRefresh">Refresh Real Orders</button><h3>Find live orders</h3><label>Customer name, email or order reference<input id="liveSearch" type="search" maxlength="150" placeholder="Search orders"></label><label>Status<select id="liveFilter"><option value="all">All orders</option><option>Paid</option><option>Awaiting Packaging</option><option>Ready to Ship</option><option>Shipped</option><option>Delivered</option><option>Canceled</option><option>Refunded</option><option>Needs Review</option><option>Pending Payment</option></select></label><button type="button" id="liveSearchButton">Search Orders</button><div class="catalog-order-actions"><button type="button" id="batchLiveLabels">Open Selected 4 × 6 Labels</button><button type="button" id="wirelessLiveLabels">Print Selected Labels Wirelessly</button><button type="button" id="syncOrderLifecycle">Sync Delivery &amp; Payment Status</button></div><p data-bluetooth-print-status aria-live="polite"></p><p id="liveOrderActionStatus" role="status"></p><div id="liveOrdersSummary" role="status"></div><div id="liveOrdersList"></div><p>Real orders only. Sandbox payments never appear here. Live checkout remains closed pending final verification. Existing external Stripe payment links and local sales are not included.</p></div></section><section class="owner-view" data-owner-view="inventory"><div class="panel">
         <h2>Inventory Overview</h2><div class="product" data-alert-stock="joint-protectors"><h3>Master Joint Protector Inventory</h3><p>All joint protector packs share this count, measured in individual pieces.</p><strong id="sharedStockDisplay" style="font-size:32px;color:#1689eb">Loading…</strong><label for="sharedStockAmount">Number of protectors</label><input id="sharedStockAmount" type="number" min="1" max="1000000" step="1" placeholder="Enter pieces"><button type="button" id="sharedAdd">Add Manufactured Stock</button><button type="button" id="sharedSold">Record Local Sale</button><button type="button" id="sharedSet" class="secondary">Correct Total Count</button><p id="sharedStockMessage" role="status"></p></div>
@@ -1031,6 +1042,7 @@ document.getElementById("bundleFind").addEventListener("click",()=>{setTimeout((
 </script>
 <script src="catalog-display-order.js"></script>
 <script src="admin-catalog-order.js"></script>
+<script src="category-pictures.js?v=1"></script><script src="admin-category-pictures.js?v=1"></script>
 <script src="admin-store-operations.js?v=invoice-1"></script>
 <script type="module" src="admin-bluetooth-labels.mjs"></script>
 <script type="module" src="maintenance-videos.mjs"></script>

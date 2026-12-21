@@ -295,7 +295,7 @@ footer {
 </style><link rel="stylesheet" href="desktop-category-layout.css?v=4">
 <script defer src="desktop-category-layout.js?v=5"></script><link rel="stylesheet" href="store-navigation.css?v=1">
 <link rel="stylesheet" href="product-videos.css">
-<script src="product-videos.js"></script>
+<script src="product-videos.js"></script><script src="category-pictures.js?v=1"></script><link rel="stylesheet" href="category-pictures.css?v=1">
 </head>
 <body>
 
@@ -871,6 +871,7 @@ function buildCategoryViews(rows, order, inventoryAvailable) {
 try{
  const [rows, order] = await Promise.all([readCatalogRows().catch(() => null), readDisplayOrder()]);
  const productGrids = buildCategoryViews(rows ?? [], order.get("categories"), rows !== null);
+ window.categoryPictures?.mountStore(catalogApi,catalogFetch,productGrids);
  window.dispatchEvent(new Event("catalog-views-ready"));
  if (!rows) throw Error("Inventory unavailable");
  const availabilityResponse=await fetch(catalogApi+"rpc/storefront_inventory_status",catalogFetch);
