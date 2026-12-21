@@ -1,0 +1,4 @@
+/admin /staging-unavailable.html 302
+/admin.html /staging-unavailable.html 302
+/owner /staging-unavailable.html 302
+/owner.html /staging-unavailable.html 302

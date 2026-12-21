@@ -1,11 +1,11 @@
 
 <!DOCTYPE html>
 <html data-mobile-storefront lang="en">
-<head>
+<head><meta name="robots" content="noindex,nofollow"><script src="/staging-preview.js?v=1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cope's Supply Company | Concrete Tools & Equipment Supplies</title>
-<link rel="canonical" href="https://shopcopessupply.com/">
+
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Cope&#39;s Supply Company">
 <meta property="og:title" content="Cope&#39;s Supply Company">
@@ -309,6 +309,7 @@ footer {
   <a href="#categories">Shop</a>
   <a id="store-nav-cart" href="#cart">Cart (<span id="cart-count">0</span>)</a>
   <button type="button" id="share-website" class="store-share-button" aria-label="Share Website"><span class="store-share-icon" aria-hidden="true">↗</span><span class="store-share-label">Share</span></button>
+  <a href="account.html">My Account</a>
   <a href="reviews.html">Customer Reviews</a>
   <a href="#support">Customer Support</a>
 <label class="site-language"><span>English / Español</span><select id="store-language" aria-label="English / Español"><option value="en" lang="en">English</option><option value="es-MX" lang="es-MX">Español</option></select></label></nav>
@@ -465,7 +466,8 @@ footer {
 <button id="live-checkout-button" type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
 <p id="live-checkout-status" role="status" aria-live="polite" class="cart-notice"></p>
 </div>
-<p class="cart-notice">Your product cart is saved on this browser when local storage is available. Shipping addresses are not stored in the cart.</p>
+<p id="customer-cart-mode" class="cart-notice" role="status">Your product cart is saved on this browser when local storage is available. Shipping addresses are not stored in the cart.</p>
+<button type="button" id="customer-cart-refresh" class="button cart-button" hidden>Refresh saved cart</button>
 <a class="shop-link" href="#categories">Continue shopping</a>
 </div>
 </section>
@@ -550,7 +552,7 @@ footer {
 <section id="payment-security" class="store-policy" data-policy-view hidden><h2>Payment Security</h2><p>When checkout opens, payments will be handled by Stripe and shipping details will be shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p></section>
 <footer><div class="store-footer-links" aria-label="Store information"><a href="#contact">Contact Us</a><a href="#about">About Us</a><a href="#shipping">Shipping &amp; Delivery</a><a href="#returns">Returns &amp; Refunds</a><a href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="#payment-security">Payment Security</a><a href="#support">Customer Support</a></div><strong>COPE'S SUPPLY COMPANY</strong><p><span>Proudly Based in Tennessee, USA</span> · <span>&copy; 2026 Cope's Supply Company.</span></p></footer>
 
-<script src="store-language.js?v=policy-1"></script>
+<script src="store-language.js?v=staging-preview-1"></script>
 <script>
 (() => {
  const nav=document.getElementById("store-nav");
@@ -601,6 +603,7 @@ footer {
 </script>
 <script type="module" src="maintenance-videos.mjs?v=stage-1"></script>
 <script src="catalog-display-order.js"></script>
+<script src="vendor/supabase-js-2.89.0.js"></script><script src="customer-account-core.js?v=1"></script>
 <script>
 (async function(){
 "use strict";
@@ -610,9 +613,11 @@ const storageKey="copes-cart-v2";
 const catalog=new Map();
 let checkingCart=false;
 let cart=new Map();
+let customerAccount=null,customerSaved=false,customerReady=false,favoriteSkus=new Set();
+const customerStart=window.copeCustomer?.open().catch(()=>({db:null,user:null}))??Promise.resolve({db:null,user:null});
 let saved={};
 try{saved=JSON.parse(localStorage.getItem(storageKey)||"{}")||{};}catch{}
-function save(){try{localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(cart)));}catch{}}
+function save(){if(customerSaved)return;try{localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(cart)));}catch{}}
 function safeImage(value){
  if(typeof value!=="string")return "";
  if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)&&value.length<=350000)return value;
@@ -634,6 +639,7 @@ async function updateCart(sku,quantity){
  try{
   const candidate=new Map(cart).set(sku,quantity);
   if(!await checkCart(candidate))return "unavailable";
+  if(customerSaved){if(!customerReady)return "error";await window.copeCustomer.setCartLine(customerAccount,sku,quantity);}
   cart=candidate;
   save();
   render();
@@ -645,8 +651,8 @@ function node(tag,content,cls){const e=document.createElement(tag);if(content!==
 function bulkRate(pieces){return pieces>=1000?9:pieces>=500?10:0;}
 // Release switch: leave false until live Shippo quotes, packaging, tax, and payment recovery pass testing.
 const LIVE_STOREFRONT_READY=false;
-const checkoutBase="https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/";
-const checkoutHeaders={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"};
+const checkoutBase="https://staging-preview.invalid/functions/v1/";
+const checkoutHeaders={apikey:"staging-preview-public-key","Content-Type":"application/json"};
 const CHECKOUT_POLICY_VERSION="2026-12-21.prelaunch-v1";
 const policyAck=el("checkout-policy-ack");
 let shippingSelection=null,quoteGeneration=0,checkoutBusy=false;
@@ -714,11 +720,17 @@ function render(){invalidateShipping();
   const row=node("div",undefined,"cart-row");const label=node("strong",p.name);
   const input=node("input");input.type="number";input.min="1";input.max='100000';input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label",storeLanguage.t("Quantity of ")+p.name);
   input.onchange=async()=>{const n=Number(input.value);input.disabled=true;const result=validQty(n)?await updateCart(sku,n):"unavailable";if(result!=="ok"){input.value=q;el("cart-message").textContent=storeLanguage.t(result==="error"?"Inventory is temporarily unavailable. Please check back.":"Quantity exceeds available stock or is invalid.");}input.disabled=false;};
-  const total=node("span",money(p.price*q));const remove=node("button",storeLanguage.t("Remove"),"cart-remove");remove.type="button";remove.setAttribute("aria-label",storeLanguage.t("Remove ")+p.name);remove.onclick=()=>{if(checkingCart)return;cart.delete(sku);save();render();};row.append(label,input,total,remove);root.append(row);
+  const total=node("span",money(p.price*q));const remove=node("button",storeLanguage.t("Remove"),"cart-remove");remove.type="button";remove.setAttribute("aria-label",storeLanguage.t("Remove ")+p.name);remove.onclick=async()=>{if(checkingCart)return;checkingCart=true;remove.disabled=true;try{if(customerSaved){if(!customerReady)throw Error();await window.copeCustomer.setCartLine(customerAccount,sku,0);}cart.delete(sku);save();render();}catch{el("cart-message").textContent=storeLanguage.t("Could not save your cart. Try again.");remove.disabled=false;}finally{checkingCart=false;}};row.append(label,input,total,remove);root.append(row);
  }
  if(!units)root.append(node("p",storeLanguage.t("Your cart is empty.")));
  el("cart-count").textContent=units;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-blades").textContent=blades;const rate=bulkRate(pieces);const savings=rate?Math.max(0,jointSubtotal-pieces*rate):0;el("cart-subtotal").textContent=money(subtotal-savings);el("bulk-savings").textContent=rate?storeLanguage.t("Automatic bulk price: ")+money(rate)+storeLanguage.t(" per protector. Savings: ")+money(savings):"";
  el("cart-message").textContent=pieces>=500?storeLanguage.t("Bulk pricing applied automatically to your joint protectors. Request a custom quote for special orders."):storeLanguage.t("Shipping and tax are not included in the subtotal.");
+}
+function favoriteControl(getSku){
+ const b=node("button",storeLanguage.t("Save favorite"),"button cart-button");b.type="button";b.hidden=true;
+ const draw=()=>{b.hidden=!customerReady;b.textContent=storeLanguage.t(favoriteSkus.has(getSku())?"Remove favorite":"Save favorite");};
+ b.onclick=async()=>{if(!customerReady)return;const sku=getSku(),on=!favoriteSkus.has(sku);b.disabled=true;try{await window.copeCustomer.setFavorite(customerAccount,sku,on);if(on)favoriteSkus.add(sku);else favoriteSkus.delete(sku);draw();}catch{showCartToast(storeLanguage.t("Could not save your favorite. Try again."));}finally{b.disabled=false;}};
+ addEventListener("customer-cart-ready",draw);return {button:b,draw};
 }
 function showProduct(p){
  const card=node("article",undefined,"product");
@@ -743,7 +755,7 @@ function showProduct(p){
   if(result==="ok")showCartToast(storeLanguage.t("Added to Cart"));
   if(result==="unavailable")showCartToast(storeLanguage.t("Not enough stock for the combined cart quantity."));
   if(result==="error")showCartToast(storeLanguage.t("Inventory is temporarily unavailable. Please check back."));
- };info.append(btn);
+ };info.append(btn,favoriteControl(()=>p.sku).button);
  }
  void publishedProductVideos.then(byProduct=>{
   const videos=window.productVideos?.section(byProduct.get(p.id));if(videos)info.append(videos);
@@ -772,7 +784,8 @@ function showJointPacks(packs){
   qty.disabled=!p.inStock||busy;btn.disabled=!p.inStock||busy;select.disabled=busy;
   review.href="reviews.html?sku="+encodeURIComponent(p.sku);status.dataset.reviewSku=p.sku;status.textContent="";
  }
- select.addEventListener("change",drawPack);
+ const favorite=favoriteControl(()=>select.value);
+ select.addEventListener("change",()=>{drawPack();favorite.draw();});
  btn.onclick=async()=>{
   if(busy)return;const p=catalog.get(select.value),q=Number(qty.value);
   if(!validQty(q)){qty.reportValidity();return;}
@@ -783,7 +796,7 @@ function showJointPacks(packs){
   else if(result==="unavailable")showCartToast(storeLanguage.t("Not enough stock for the combined cart quantity."));
   else if(result==="error")showCartToast(storeLanguage.t("Inventory is temporarily unavailable. Please check back."));
  };
- info.append(price,availability,btn,review,status);
+ info.append(price,availability,btn,review,status,favorite.button);
  void publishedProductVideos.then(byProduct=>{
   const videos=new Map();
   for(const p of [shared,...packs])for(const video of byProduct.get(p.id)||[])if(!videos.has(video.id))videos.set(video.id,video);
@@ -792,8 +805,8 @@ function showJointPacks(packs){
  card.dataset.packSize="0";card.append(info);el("joint-catalog").append(card);drawPack();
 }
 const { category, categories, sortBySavedOrder } = window.catalogDisplayOrder;
-const catalogApi = "https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/";
-const catalogFetch = { headers: { apikey: "sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9" }, cache: "no-store" };
+const catalogApi = "https://staging-preview.invalid/rest/v1/";
+const catalogFetch = { headers: { apikey: "staging-preview-public-key" }, cache: "no-store" };
 const publishedProductVideos = window.productVideos?.published(catalogApi,catalogFetch).catch(()=>new Map()) ?? Promise.resolve(new Map());
 window.mobileStorefrontSetting = fetch(catalogApi+"storefront_category_appearance?id=eq.true&select=mobile_trowel",catalogFetch)
  .then(response=>response.ok ? response.json() : [])
@@ -890,6 +903,9 @@ try{
 
  if (!availability || typeof availability!=="object" || Array.isArray(availability)) throw Error("Invalid inventory");
  const storedCart=new Map();
+ customerAccount=await customerStart;
+ customerSaved=!!customerAccount?.user;
+ if(customerSaved){try{saved=Object.fromEntries(await window.copeCustomer.cart(customerAccount));favoriteSkus=await window.copeCustomer.favorites(customerAccount);customerReady=true;}catch{saved={};customerReady=false;}}
  for(const r of sortBySavedOrder(rows, order.get("products"), row => row.id)){
   const sku=String(r.sku||"").trim(),name=String(r.name||"").trim(),description=String(r.description||""),combined=[sku,name,r.category,description].join(" ").toLowerCase();
   const price=Math.round(Number(r.price)*100);
@@ -922,6 +938,20 @@ try{
   }
  }
  save();render();
+ if(customerSaved){
+   const message=el("customer-cart-mode"),refresh=el("customer-cart-refresh");refresh.hidden=false;
+   const notice=()=>{message.textContent=storeLanguage.t(customerReady?"Signed-in cart saved to your account. Some saved products may be unavailable.":"Saved cart unavailable. Refresh to try again.");};
+   notice();dispatchEvent(new Event("customer-cart-ready"));
+   refresh.onclick=async()=>{if(checkingCart)return;checkingCart=true;refresh.disabled=true;try{
+      const user=await window.copeCustomer.verify(customerAccount.db);if(user?.id!==customerAccount.user.id){location.reload();return;}
+      const remote=await window.copeCustomer.cart(customerAccount),candidate=new Map();for(const [sku,q] of remote){const p=catalog.get(sku);if(p&&!p.quote&&validQty(q)){const test=new Map(candidate).set(sku,q);if(await checkCart(test))candidate.set(sku,q);}}
+      favoriteSkus=await window.copeCustomer.favorites(customerAccount);cart=candidate;customerReady=true;render();dispatchEvent(new Event("customer-cart-ready"));
+    }catch{customerReady=false;cart=new Map();render();dispatchEvent(new Event("customer-cart-ready"));}finally{checkingCart=false;refresh.disabled=false;notice();}};
+   addEventListener("focus",()=>void refresh.onclick());
+ }else if(customerAccount?.db){
+   addEventListener("focus",async()=>{try{if(await window.copeCustomer.verify(customerAccount.db))location.reload();}catch{}});
+ }
+ addEventListener("storage",e=>{if(e.key===window.copeCustomer?.storageKey){if(!e.newValue&&customerSaved){cart=new Map();customerReady=false;render();location.reload();}else if(customerAccount?.db){window.copeCustomer.verify(customerAccount.db).then(user=>{if(user?.id!==customerAccount?.user?.id){cart=new Map();customerReady=false;render();location.reload();}}).catch(()=>{});}}});
 }catch{
  el("joint-status").textContent=storeLanguage.t("Inventory is temporarily unavailable. Please check back.");
  el("blade-status").textContent=storeLanguage.t("Inventory is temporarily unavailable. Please check back.");
@@ -931,7 +961,7 @@ try{
 })();
 </script>
 <script>
-(function(){const form=document.getElementById("quote-form"),status=document.getElementById("quote-status"),button=document.getElementById("quote-submit");form.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;const d=new FormData(form);if(d.get("website"))return;const q={customer_name:String(d.get("customer_name")).trim(),company:String(d.get("company")).trim(),email:String(d.get("email")).trim(),phone:String(d.get("phone")).trim(),quantity:Number(d.get("quantity")),zip:String(d.get("zip")).trim(),comments:String(d.get("comments")).trim()};button.disabled=true;status.textContent=storeLanguage.t("Submitting request…");try{const res=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/submit-quote",{method:"POST",headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"},body:JSON.stringify(q)});if(!res.ok)throw Error("Submission failed");form.reset();status.textContent=storeLanguage.t("Thank you! Your quote request has been received. We will contact you using the email you provided.");}catch{status.textContent=storeLanguage.t("Your request was not confirmed. Please try again or contact everdaydealhub@gmail.com.");}finally{button.disabled=false;}});})();
+(function(){const form=document.getElementById("quote-form"),status=document.getElementById("quote-status"),button=document.getElementById("quote-submit");form.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;const d=new FormData(form);if(d.get("website"))return;const q={customer_name:String(d.get("customer_name")).trim(),company:String(d.get("company")).trim(),email:String(d.get("email")).trim(),phone:String(d.get("phone")).trim(),quantity:Number(d.get("quantity")),zip:String(d.get("zip")).trim(),comments:String(d.get("comments")).trim()};button.disabled=true;status.textContent=storeLanguage.t("Submitting request…");try{const res=await fetch("https://staging-preview.invalid/functions/v1/submit-quote",{method:"POST",headers:{apikey:"staging-preview-public-key","Content-Type":"application/json"},body:JSON.stringify(q)});if(!res.ok)throw Error("Submission failed");form.reset();status.textContent=storeLanguage.t("Thank you! Your quote request has been received. We will contact you using the email you provided.");}catch{status.textContent=storeLanguage.t("Your request was not confirmed. Please try again or contact everdaydealhub@gmail.com.");}finally{button.disabled=false;}});})();
 </script><script>
 (function(){
 const fixedViews = ["joint-protectors", "chop-saw-blades", "bulk-quote", "cart"];
@@ -948,6 +978,6 @@ window.addEventListener("catalog-views-ready",()=>{showShopView();window.copeSto
 showShopView();
 })();
 </script><script>
-(async()=>{try{const base="https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":storeLanguage.t("No reviews yet");}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
+(async()=>{try{const base="https://staging-preview.invalid/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"staging-preview-public-key"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":storeLanguage.t("No reviews yet");}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
 </script><script src="store-navigation.js?v=1"></script><script type="module" src="store-share.mjs"></script><script src="shopping-referral.js"></script></body>
 </html>
