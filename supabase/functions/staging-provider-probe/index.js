@@ -1,0 +1,63 @@
+// Staging-only provider verification; never deploy to production.
+const STAGE="https://bclnypsfhfmsgyoapjxt.supabase.co";
+const PREVIEW="https://staging-preview.copes-supply-company.pages.dev";
+const POLICY="2026-12-21.prelaunch-v1";
+const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+const safeErr=(message,status=400)=>reply({error:message},status);
+const stripeKey=()=>Deno.env.get("STRIPE_TEST_SECRET_KEY")?.trim()||"";
+const shippoKey=()=>Deno.env.get("SHIPPO_TEST_API_KEY")?.trim()||"";
+const stripeReady=()=>/^(sk|rk)_test_[A-Za-z0-9_]+$/.test(stripeKey());
+const shippoReady=()=>/^shippo_test_[A-Za-z0-9_-]+$/.test(shippoKey());
+const same=(a,b)=>{if(!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;};
+const parseCents=v=>{if(typeof v!=="string"||!/^\d{1,5}\.\d{2}$/.test(v))return null;const [d,c]=v.split(".");return Number(d)*100+Number(c);};
+const fail=()=>{throw new Error("Provider request failed or did not prove test mode.");};
+async function stripe(path,options={}){
+ if(!stripeReady())fail();
+ const res=await fetch("https://api.stripe.com/v1/"+path,{...options,headers:{Authorization:"Bearer "+stripeKey(),...(options.headers||{})},signal:AbortSignal.timeout(15000)});
+ if(!res.ok)fail();const data=await res.json();if(data.livemode!==false)fail();return data;
+}
+async function quote(){
+ if(!shippoReady())fail();
+ // Official Shippo documentation example addresses, no real customer address.
+ const res=await fetch("https://api.goshippo.com/shipments/",{method:"POST",headers:{Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},body:JSON.stringify({
+  address_from:{name:"STAGING TEST",street1:"215 Clayton St.",city:"San Francisco",state:"CA",zip:"94117",country:"US"},
+  address_to:{name:"STAGING TEST",street1:"965 Mission St.",city:"San Francisco",state:"CA",zip:"94105",country:"US"},
+  parcels:[{length:"12",width:"4",height:"2.5",distance_unit:"in",weight:"12",mass_unit:"oz"}],async:false
+ }),signal:AbortSignal.timeout(25000)});
+ if(!res.ok)fail();const s=await res.json();if(s.test!==true||!Array.isArray(s.rates))fail();
+ const rates=s.rates.flatMap(r=>{const cents=parseCents(r.amount);return r.test===true&&r.currency==="USD"&&["UPS","USPS"].includes(r.provider)&&Number.isInteger(cents)&&cents>0&&cents<50000?[{provider:r.provider,service:String(r.servicelevel?.name||r.provider).slice(0,80),cents}]:[];}).sort((a,b)=>a.cents-b.cents);
+ return rates;
+}
+async function product(service){
+ const res=await fetch(STAGE+"/rest/v1/products?sku=eq.jp-100&active=eq.true&out_of_stock=eq.false&select=name,price",{headers:{apikey:service,Authorization:"Bearer "+service},signal:AbortSignal.timeout(5000)});
+ if(!res.ok)fail();const rows=await res.json(),p=rows?.[0];const cents=Math.round(Number(p?.price)*100);
+ if(rows.length!==1||!Number.isSafeInteger(cents)||cents<50||cents>10000)fail();return {name:String(p.name).slice(0,100),cents};
+}
+Deno.serve(async req=>{
+ // Do not allow browser or public client access; this operator-only harness is called from the dashboard Test panel with service_role.
+ const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
+ if(Deno.env.get("SUPABASE_URL")!==STAGE||req.method!=="POST"||!same(req.headers.get("authorization")||"","Bearer "+service)||!service)return safeErr("Not allowed.",403);
+ let input;try{const raw=await req.text();if(raw.length>2048)return safeErr("Invalid request.");input=JSON.parse(raw);}catch{return safeErr("Invalid request.");}
+ try{
+  if(input.action==="configuration")return reply({staging:true,stripe_test_key_configured:stripeReady(),shippo_test_key_configured:shippoReady(),public_checkout_enabled:false,label_purchase_enabled:false});
+  if(input.action==="stripe-status"){if(!stripeReady())return safeErr("Stripe test key missing or invalid.",503);await stripe("balance");return reply({stripe_livemode:false});}
+  if(input.action==="shipping-quote"){if(!shippoReady())return safeErr("Shippo test key missing or invalid.",503);return reply({shippo_test:true,parcel:"100-pack fixture (12 x 4 x 2.5 in, 12 oz test weight)",rates:await quote(),label_purchase:false});}
+  if(input.action==="checkout-create"){
+   if(input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||input.mode!=="guest")return safeErr("Guest test requires current policy acknowledgment.");
+   if(!stripeReady()||!shippoReady())return safeErr("Both test credentials are required.",503);
+   const p=await product(service),rates=await quote(),rate=rates[0];if(!rate)return safeErr("No eligible test shipping rate.",503);
+   const testId=crypto.randomUUID();
+   const body=new URLSearchParams({mode:"payment",success_url:PREVIEW+"/?test_checkout_return=1",cancel_url:PREVIEW+"/?test_checkout_cancelled=1",customer_email:"cope-test-guest@example.com",client_reference_id:testId,"metadata[staging_harness]":"guest-test-v1","metadata[policy_version]":POLICY,"metadata[policy_language]":input.policy_language,"metadata[shipping_service]":rate.provider+" "+rate.service,"line_items[0][price_data][currency]":"usd","line_items[0][price_data][product_data][name]":"TEST ONLY — "+p.name,"line_items[0][price_data][unit_amount]":String(p.cents),"line_items[0][quantity]":"1","shipping_options[0][shipping_rate_data][type]":"fixed_amount","shipping_options[0][shipping_rate_data][display_name]":"TEST "+rate.provider+" "+rate.service,"shipping_options[0][shipping_rate_data][fixed_amount][currency]":"usd","shipping_options[0][shipping_rate_data][fixed_amount][amount]":String(rate.cents)});
+   const session=await stripe("checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"staging-probe-"+testId},body});
+   if(typeof session.id!=="string"||!session.id.startsWith("cs_test_")||typeof session.url!=="string"||new URL(session.url).origin!=="https://checkout.stripe.com"||session.amount_subtotal!==p.cents||session.amount_total!==p.cents+rate.cents)fail();
+   return reply({test_only:true,guest:true,session_id:session.id,checkout_url:session.url,product_cents:p.cents,shipping_cents:rate.cents,total_cents:session.amount_total,policy_version:POLICY,notice:"No tax, packing algorithm, live inventory or webhook tested; no live charge or label."});
+  }
+  if(input.action==="checkout-verify"){
+   if(typeof input.session_id!=="string"||!/^cs_test_[A-Za-z0-9_]+$/.test(input.session_id))return safeErr("Test session ID required.");
+   const session=await stripe("checkout/sessions/"+encodeURIComponent(input.session_id));
+   if(session.metadata?.staging_harness!=="guest-test-v1"||session.metadata?.policy_version!==POLICY||session.currency!=="usd"||session.amount_total!==session.amount_subtotal+session.total_details?.amount_shipping)fail();
+   return reply({test_only:true,session_id:session.id,paid:session.payment_status==="paid"&&session.status==="complete",status:session.status,subtotal_cents:session.amount_subtotal,shipping_cents:session.total_details.amount_shipping,total_cents:session.amount_total,policy_version:session.metadata.policy_version,policy_language:session.metadata.policy_language,notice:"Manual provider verification only; signed webhook integration still required."});
+  }
+  return safeErr("Unknown test action.");
+ }catch{return safeErr("Test provider request failed. Verify test keys, rate availability, and provider permissions; no secret values are returned.",502);}
+});
