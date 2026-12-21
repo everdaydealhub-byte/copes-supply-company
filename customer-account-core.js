@@ -1,8 +1,7 @@
 (() => {
   'use strict';
-  const url='https://staging-preview.invalid',key='staging-preview-public-key';
-  const owner='a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4';
-  const storageKey='copes-customer-auth-v1',guestKey='copes-cart-v2';
+  const url='https://bclnypsfhfmsgyoapjxt.supabase.co',key='sb_publishable_kvHjU96LE7FzquLXnT2qeQ_z4-B8HXA';
+  const storageKey='copes-staging-customer-auth-v1',guestKey='copes-cart-v2';
   const qty=q=>Number.isSafeInteger(q)&&q>=1&&q<=100000;
   const sku=s=>typeof s==='string'&&s.length>0&&s.length<=160;
   let started;
@@ -21,8 +20,9 @@
     const {data:{session}={},error:sessionError}=await db.auth.getSession();
     if(sessionError||!session)return null;
     const {data:{user}={},error}=await db.auth.getUser();
-    if(error||!user||user.id!==session.user?.id||user.id===owner||user.is_anonymous||!user.email_confirmed_at)return null;
-    return user;
+    if(error||!user||user.id!==session.user?.id||user.is_anonymous||!user.email_confirmed_at)return null;
+    const access=await db.from('staging_customer_access').select('user_id').eq('user_id',user.id).maybeSingle();
+    return !access.error&&access.data?.user_id===user.id?user:null;
   }
   async function open(){const db=await client();return {db,user:await verify(db)};}
   const requireUser=account=>{if(!account?.db||!account?.user?.id)throw Error('Sign in again.');return account.user.id;};
@@ -55,7 +55,7 @@
     if(r.error||r.data?.slot!==slot)throw Error('Unable to save address.');
   }
   async function removeAddress(account,slot){const r=await account.db.from('customer_shipping_addresses').delete().eq('user_id',requireUser(account)).eq('slot',slot).select('slot');if(r.error)throw Error('Unable to remove address.');}
-  async function orders(account){const r=await account.db.from('customer_order_summaries').select('order_id,created_at,status,items,subtotal_cents,total_cents,tracking_number,tracking_carrier').eq('user_id',requireUser(account)).order('created_at',{ascending:false}).limit(100);if(r.error)throw Error('Unable to load orders.');return r.data||[];}
+  async function orders(account){const r=await account.db.from('customer_order_summaries').select('order_id,created_at,status,items,subtotal_cents,total_cents,shipping_cents,tax_cents,refunded_cents,paid_at,fulfillment_status,tracking_status,tracking_number,tracking_carrier').eq('user_id',requireUser(account)).order('created_at',{ascending:false}).limit(100);if(r.error)throw Error('Unable to load orders.');return r.data||[];}
   async function catalog(){const r=await fetch(url+'/rest/v1/products?active=eq.true&select=sku,name',{headers:{apikey:key},cache:'no-store'});if(!r.ok)return new Map();return new Map((await r.json()).map(p=>[p.sku,p.name]));}
   window.copeCustomer={client,verify,open,cart,setCartLine,guestCart,saveGuest,mergeGuest,favorites,setFavorite,addresses,saveAddress,removeAddress,orders,catalog,storageKey};
 })();

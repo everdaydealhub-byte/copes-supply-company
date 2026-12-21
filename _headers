@@ -1,5 +1,5 @@
 /*
   X-Robots-Tag: noindex, nofollow
-  Content-Security-Policy: connect-src 'self'; form-action 'none'; object-src 'none'; base-uri 'self'
+  Content-Security-Policy: connect-src 'self' https://bclnypsfhfmsgyoapjxt.supabase.co; form-action 'none'; object-src 'none'; base-uri 'self'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff

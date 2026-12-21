@@ -1,7 +1,7 @@
 
 <!DOCTYPE html>
 <html data-mobile-storefront lang="en">
-<head><meta name="robots" content="noindex,nofollow"><script src="/staging-preview.js?v=1"></script>
+<head><meta name="robots" content="noindex,nofollow"><script src="/staging-preview.js?v=2"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cope's Supply Company | Concrete Tools & Equipment Supplies</title>
@@ -603,7 +603,7 @@ footer {
 </script>
 <script type="module" src="maintenance-videos.mjs?v=stage-1"></script>
 <script src="catalog-display-order.js"></script>
-<script src="vendor/supabase-js-2.89.0.js"></script><script src="customer-account-core.js?v=1"></script>
+<script src="vendor/supabase-js-2.89.0.js"></script><script src="customer-account-core.js?v=2"></script>
 <script>
 (async function(){
 "use strict";
@@ -652,7 +652,7 @@ function bulkRate(pieces){return pieces>=1000?9:pieces>=500?10:0;}
 // Release switch: leave false until live Shippo quotes, packaging, tax, and payment recovery pass testing.
 const LIVE_STOREFRONT_READY=false;
 const checkoutBase="https://staging-preview.invalid/functions/v1/";
-const checkoutHeaders={apikey:"staging-preview-public-key","Content-Type":"application/json"};
+const checkoutHeaders={apikey:"sb_publishable_kvHjU96LE7FzquLXnT2qeQ_z4-B8HXA","Content-Type":"application/json"};
 const CHECKOUT_POLICY_VERSION="2026-12-21.prelaunch-v1";
 const policyAck=el("checkout-policy-ack");
 let shippingSelection=null,quoteGeneration=0,checkoutBusy=false;
@@ -805,8 +805,8 @@ function showJointPacks(packs){
  card.dataset.packSize="0";card.append(info);el("joint-catalog").append(card);drawPack();
 }
 const { category, categories, sortBySavedOrder } = window.catalogDisplayOrder;
-const catalogApi = "https://staging-preview.invalid/rest/v1/";
-const catalogFetch = { headers: { apikey: "staging-preview-public-key" }, cache: "no-store" };
+const catalogApi = "https://bclnypsfhfmsgyoapjxt.supabase.co/rest/v1/";
+const catalogFetch = { headers: { apikey: "sb_publishable_kvHjU96LE7FzquLXnT2qeQ_z4-B8HXA" }, cache: "no-store" };
 const publishedProductVideos = window.productVideos?.published(catalogApi,catalogFetch).catch(()=>new Map()) ?? Promise.resolve(new Map());
 window.mobileStorefrontSetting = fetch(catalogApi+"storefront_category_appearance?id=eq.true&select=mobile_trowel",catalogFetch)
  .then(response=>response.ok ? response.json() : [])
@@ -961,7 +961,7 @@ try{
 })();
 </script>
 <script>
-(function(){const form=document.getElementById("quote-form"),status=document.getElementById("quote-status"),button=document.getElementById("quote-submit");form.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;const d=new FormData(form);if(d.get("website"))return;const q={customer_name:String(d.get("customer_name")).trim(),company:String(d.get("company")).trim(),email:String(d.get("email")).trim(),phone:String(d.get("phone")).trim(),quantity:Number(d.get("quantity")),zip:String(d.get("zip")).trim(),comments:String(d.get("comments")).trim()};button.disabled=true;status.textContent=storeLanguage.t("Submitting request…");try{const res=await fetch("https://staging-preview.invalid/functions/v1/submit-quote",{method:"POST",headers:{apikey:"staging-preview-public-key","Content-Type":"application/json"},body:JSON.stringify(q)});if(!res.ok)throw Error("Submission failed");form.reset();status.textContent=storeLanguage.t("Thank you! Your quote request has been received. We will contact you using the email you provided.");}catch{status.textContent=storeLanguage.t("Your request was not confirmed. Please try again or contact everdaydealhub@gmail.com.");}finally{button.disabled=false;}});})();
+(function(){const form=document.getElementById("quote-form"),status=document.getElementById("quote-status"),button=document.getElementById("quote-submit");form.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;const d=new FormData(form);if(d.get("website"))return;const q={customer_name:String(d.get("customer_name")).trim(),company:String(d.get("company")).trim(),email:String(d.get("email")).trim(),phone:String(d.get("phone")).trim(),quantity:Number(d.get("quantity")),zip:String(d.get("zip")).trim(),comments:String(d.get("comments")).trim()};button.disabled=true;status.textContent=storeLanguage.t("Submitting request…");try{const res=await fetch("https://staging-preview.invalid/functions/v1/submit-quote",{method:"POST",headers:{apikey:"sb_publishable_kvHjU96LE7FzquLXnT2qeQ_z4-B8HXA","Content-Type":"application/json"},body:JSON.stringify(q)});if(!res.ok)throw Error("Submission failed");form.reset();status.textContent=storeLanguage.t("Thank you! Your quote request has been received. We will contact you using the email you provided.");}catch{status.textContent=storeLanguage.t("Your request was not confirmed. Please try again or contact everdaydealhub@gmail.com.");}finally{button.disabled=false;}});})();
 </script><script>
 (function(){
 const fixedViews = ["joint-protectors", "chop-saw-blades", "bulk-quote", "cart"];
@@ -978,6 +978,6 @@ window.addEventListener("catalog-views-ready",()=>{showShopView();window.copeSto
 showShopView();
 })();
 </script><script>
-(async()=>{try{const base="https://staging-preview.invalid/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"staging-preview-public-key"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":storeLanguage.t("No reviews yet");}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
+(async()=>{try{const base="https://bclnypsfhfmsgyoapjxt.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_kvHjU96LE7FzquLXnT2qeQ_z4-B8HXA"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":storeLanguage.t("No reviews yet");}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
 </script><script src="store-navigation.js?v=1"></script><script type="module" src="store-share.mjs"></script><script src="shopping-referral.js"></script></body>
 </html>

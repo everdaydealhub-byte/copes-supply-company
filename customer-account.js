@@ -24,9 +24,8 @@
   if(next!=='recover'){
    const actions=node('div',undefined,'account-actions');
    if(next!=='login')actions.append(button(t('Sign in','Iniciar sesión'),()=>showAuth('login'),'account-link-button'));
-   if(next!=='register')actions.append(button(t('Create account','Crear cuenta'),()=>showAuth('register'),'account-link-button'));
    if(next!=='forgot')actions.append(button(t('Forgot password?','¿Olvidaste tu contraseña?'),()=>showAuth('forgot'),'account-link-button'));
-   card.append(actions,node('p',t('You can shop without an account.','Puedes comprar sin una cuenta.'),'account-note'));
+   card.append(actions,node('p',t('Staging access by invitation only. Guest checkout will remain available when the store opens.','Acceso de prueba por invitación. La compra como invitado estará disponible al abrir la tienda.'),'account-note'));
   }
   auth.append(card);
   form.onsubmit=async event=>{
@@ -35,10 +34,7 @@
     if(next==='login'){
      const r=await db.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(r.error)throw Error();
      const user=await api.verify(db);if(!user){await db.auth.signOut({scope:'local'});throw Error();}account={db,user};await showDashboard();
-    }else if(next==='register'){
-     const r=await db.auth.signUp({email:email.value.trim(),password:password.value,options:{emailRedirectTo:redirect('confirm')}});if(r.error)throw Error();
-     if(r.data?.session){await db.auth.signOut({scope:'local'});throw Error();}
-     showAuth('login',t('If registration is available, check your email and open the confirmation link in this same browser.','Si el registro está disponible, revisa tu correo y abre el enlace de confirmación en este mismo navegador.'));
+    }else if(next==='register'){throw Error();
     }else if(next==='forgot'){
      const r=await db.auth.resetPasswordForEmail(email.value.trim(),{redirectTo:redirect('recovery')});if(r.error)throw Error();
      showAuth('login',t('If the account exists, check your email and open the recovery link in this same browser.','Si la cuenta existe, revisa tu correo y abre el enlace de recuperación en este mismo navegador.'));
@@ -74,13 +70,26 @@
    const save=node('button',t('Save address','Guardar dirección'));save.type='submit';form.append(save,button(t('Remove this address','Quitar esta dirección'),async()=>{try{await api.removeAddress(account,Number(slots.value));await showDashboard();}catch{info(errorText);}},'account-link-button'));
    form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await api.saveAddress(account,{slot:Number(slots.value),...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,k==='state'?v.value.toUpperCase():v.value]))});info(t('Address saved.','Dirección guardada.'));await showDashboard();}catch{info(errorText);}finally{save.disabled=false;}};addr.append(form);dash.append(addr);
    const history=panel(t('Purchase history','Historial de compras'));if(!orders.length)history.append(node('p',t('No orders yet.','Aún no hay pedidos.')));
-   for(const order of orders){const row=node('article',undefined,'account-row'),details=node('div');details.append(node('strong',t('Order ','Pedido ')+String(order.order_id).slice(0,8)),node('p',new Date(order.created_at).toLocaleDateString()+' · '+order.status),node('p',new Intl.NumberFormat(es?'es-US':'en-US',{style:'currency',currency:'USD'}).format((order.total_cents??order.subtotal_cents)/100)));if(order.tracking_number)details.append(node('p',t('Tracking: ','Rastreo: ')+(order.tracking_carrier||'')+' '+order.tracking_number));row.append(details,button(t('Buy again','Comprar de nuevo'),async()=>{try{for(const item of order.items||[])if(typeof item.sku==='string'&&Number.isSafeInteger(item.quantity)&&item.quantity>0)await api.setCartLine(account,item.sku,Math.max(cart.get(item.sku)||0,item.quantity));await showDashboard();}catch{info(errorText);}}));history.append(row);}dash.append(history);
+   for(const order of orders){const row=node('article',undefined,'account-row'),details=node('div');details.append(node('strong',t('Order ','Pedido ')+String(order.order_id).slice(0,8)),node('p',new Date(order.created_at).toLocaleDateString()+' · '+order.status),node('p',new Intl.NumberFormat(es?'es-US':'en-US',{style:'currency',currency:'USD'}).format((order.total_cents??order.subtotal_cents)/100)));if(order.fulfillment_status)details.append(node('p',t('Fulfillment: ','Preparación: ')+order.fulfillment_status));if(order.tracking_number){details.append(node('p',t('Tracking: ','Rastreo: ')+(order.tracking_carrier||'')+' '+order.tracking_number+' · '+(order.tracking_status||'')));}
+    if(order.paid_at){const receipt=node('details'),summary=node('summary',t('View TEST receipt — no real charge','Ver recibo DE PRUEBA — sin cargo real'));receipt.append(summary,node('p',t('Order: ','Pedido: ')+order.order_id),node('p',t('Paid: ','Pagado: ')+new Date(order.paid_at).toLocaleString()));
+    const money=v=>new Intl.NumberFormat(es?'es-US':'en-US',{style:'currency',currency:'USD'}).format((Number(v)||0)/100);
+    for(const item of order.items||[])receipt.append(node('p',name(item.sku)+' × '+item.quantity));
+    for(const [label,value] of [[t('Subtotal','Subtotal'),order.subtotal_cents],[t('Shipping','Envío'),order.shipping_cents],[t('Tax','Impuesto'),order.tax_cents],[t('Total','Total'),order.total_cents],[t('Refunded','Reembolsado'),order.refunded_cents]])receipt.append(node('p',label+': '+money(value)));details.append(receipt);}row.append(details,button(t('Buy again','Comprar de nuevo'),async()=>{try{for(const item of order.items||[])if(typeof item.sku==='string'&&Number.isSafeInteger(item.quantity)&&item.quantity>0)await api.setCartLine(account,item.sku,Math.max(cart.get(item.sku)||0,item.quantity));await showDashboard();}catch{info(errorText);}}));history.append(row);}dash.append(history);
   }catch{loading.textContent=errorText;}
  }
  async function init(){
   try{
    db=await api.client();if(!db){info(t('Customer accounts are not open yet. You can still browse the store.','Las cuentas de clientes aún no están disponibles. Puedes explorar la tienda.'));return;}
    const url=new URL(location.href),code=url.searchParams.get('code'),requested=url.searchParams.get('mode');
+   const fragment=new URLSearchParams(url.hash.slice(1));
+   if(fragment.has('access_token')||fragment.has('refresh_token')){
+     const kind=fragment.get('type'),access_token=fragment.get('access_token'),refresh_token=fragment.get('refresh_token');
+     url.hash='';url.searchParams.delete('mode');history.replaceState(null,'',url);
+     if(!['invite','recovery','signup'].includes(kind)||!access_token||!refresh_token)return showAuth('login',errorText);
+     const r=await db.auth.setSession({access_token,refresh_token});if(r.error)return showAuth('login',errorText);
+     const user=await api.verify(db);if(!user){await db.auth.signOut({scope:'local'});return showAuth('login',errorText);}
+     account={db,user};return kind==='invite'||kind==='recovery'?showAuth('recover'):showDashboard();
+   }
    if(code){url.searchParams.delete('code');url.searchParams.delete('mode');history.replaceState(null,'',url);const response=await db.auth.exchangeCodeForSession(code);if(response.error)return showAuth('login',t('This link is expired or was opened in another browser. Request a new one.','El enlace caducó o se abrió en otro navegador. Solicita uno nuevo.'));const user=await api.verify(db);if(!user){await db.auth.signOut({scope:'local'});return showAuth('login',errorText);}account={db,user};if(requested==='recovery')return showAuth('recover');return showDashboard();}
    const user=await api.verify(db);if(user){account={db,user};return showDashboard();}showAuth();
   }catch{info(errorText);}
