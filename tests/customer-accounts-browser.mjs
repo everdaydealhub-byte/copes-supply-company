@@ -69,7 +69,7 @@ try{
  assert.match(backend.events.find(e=>e.event==='reset').redirect,/mode=recovery/);
  await p.goto('https://fixture.invalid/account.html?mode=recovery&code=synthetic-recovery');await p.getByLabel('New password',{exact:true}).fill('fixture-new-password-123');await p.getByRole('button',{name:'Save new password'}).click();await visible(p,'Password updated. Sign in with your new password.');assert.ok(backend.events.some(e=>e.event==='password-update'));assert.ok(!p.url().includes('code='));
  await login(p);
- await p.getByRole('button',{name:"Merge this device's guest cart"}).click();await visible(p,'Fixture product × 2');
+ await p.getByRole('button',{name:/Merge this device.s guest cart/}).click();await visible(p,'Fixture product × 2');
  await p.getByRole('button',{name:'Save favorite',exact:true}).click();await visible(p,'Fixture product');
  await p.getByLabel('Full name').fill('Synthetic Customer');await p.getByLabel('Street address').fill('123 Fixture Street');await p.getByLabel('City',{exact:true}).fill('Fixture City');await p.getByLabel('State (two letters)').fill('TN');await p.getByLabel('ZIP code').fill('00000');await Promise.all([p.waitForResponse(r=>r.url().endsWith('/mock')&&r.request().postData()?.includes('"method":"upsert"')&&r.request().postData()?.includes('customer_shipping_addresses')),p.getByRole('button',{name:'Save address'}).click()]);await p.waitForFunction(()=>document.querySelector('input[autocomplete="shipping name"]')?.value==='Synthetic Customer');
  assert.equal(await p.evaluate(()=>localStorage.getItem('copes-owner-auth-v1')),'owner-fixture-unchanged');assert.equal(await p.evaluate(()=>localStorage.getItem('copes-cart-v2')),'{"fixture-sku":2}');
