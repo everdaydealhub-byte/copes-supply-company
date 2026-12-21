@@ -11,39 +11,48 @@
  const errorText=t('Unable to complete this request. Check your information and try again.','No se pudo completar la solicitud. Verifica tus datos e intenta de nuevo.');
  const redirect=mode=>new URL('account.html?mode='+mode,location.href).href;
  let db,account,mode='login',busy=false;
- function showAuth(next='login',message=''){
+ function showAuth(next='login',message='',prefillEmail=''){
   mode=next;auth.hidden=false;dash.hidden=true;auth.replaceChildren();dash.replaceChildren();info(message);
-  const title=next==='register'?t('Create an account','Crear una cuenta'):next==='forgot'?t('Reset your password','Restablecer contraseña'):next==='recover'?t('Choose a new password','Elige una contraseña nueva'):t('Sign in','Iniciar sesión');
-  const card=panel(title),form=node('form'),email=node('input'),password=node('input'),result=node('p');result.setAttribute('role','status');
-  email.type='email';email.required=true;email.maxLength=254;email.autocomplete='email';
+  const title=next==='register'?t('Create an account','Crear una cuenta'):next==='forgot'?t('Reset your password','Restablecer contraseña'):next==='recover'?t('Choose a new password','Elige una contraseña nueva'):next==='verify-recovery'?t('Enter your recovery code','Introduce tu código de recuperación'):t('Sign in','Iniciar sesión');
+  const card=panel(title),form=node('form'),email=node('input'),password=node('input'),otp=node('input'),result=node('p');result.setAttribute('role','status');
+  email.type='email';email.required=true;email.maxLength=254;email.autocomplete='email';email.value=prefillEmail;
+  otp.type='text';otp.required=true;otp.inputMode='numeric';otp.autocomplete='one-time-code';otp.pattern='[0-9]{6,10}';otp.minLength=6;otp.maxLength=10;
   password.type='password';password.required=true;password.autocomplete=next==='login'?'current-password':'new-password';password.minLength=next==='login'?1:12;password.maxLength=72;
   if(next!=='recover')form.append(field(t('Email address','Correo electrónico'),email));
-  if(next!=='forgot')form.append(field(t(next==='recover'?'New password':'Password',next==='recover'?'Nueva contraseña':'Contraseña'),password));
+  if(next==='verify-recovery'){form.append(field(t('One-time code from your email','Código de un solo uso del correo'),otp));form.append(node('p',t('Use the code in your newest recovery email. It can be used only once.','Usa el código del correo de recuperación más reciente. Solo se puede usar una vez.'),'account-note'));}
+  else if(next!=='forgot')form.append(field(t(next==='recover'?'New password':'Password',next==='recover'?'Nueva contraseña':'Contraseña'),password));
   if(next==='register'||next==='recover')form.append(node('p',t('Use 12–72 characters (up to 72 UTF-8 bytes).','Usa de 12 a 72 caracteres (hasta 72 bytes UTF-8).'),'account-note'));
-  const submit=node('button',next==='forgot'?t('Send recovery email','Enviar correo de recuperación'):next==='recover'?t('Save new password','Guardar nueva contraseña'):title);submit.type='submit';form.append(submit,result);card.append(form);
+  const submit=node('button',next==='forgot'?t('Send recovery email','Enviar correo de recuperación'):next==='recover'?t('Save new password','Guardar nueva contraseña'):next==='verify-recovery'?t('Verify code','Verificar código'):title);submit.type='submit';form.append(submit,result);card.append(form);
   if(next!=='recover'){
    const actions=node('div',undefined,'account-actions');
    if(next!=='login')actions.append(button(t('Sign in','Iniciar sesión'),()=>showAuth('login'),'account-link-button'));
-   if(next!=='forgot')actions.append(button(t('Forgot password?','¿Olvidaste tu contraseña?'),()=>showAuth('forgot'),'account-link-button'));
+   if(next!=='forgot')actions.append(button(next==='verify-recovery'?t('Request a new code','Solicitar un código nuevo'):t('Forgot password?','¿Olvidaste tu contraseña?'),()=>showAuth('forgot','',email.value.trim()),'account-link-button'));
+   if(next==='login'||next==='forgot')actions.append(button(t('I have a recovery code','Tengo un código de recuperación'),()=>showAuth('verify-recovery','',email.value.trim()),'account-link-button'));
    card.append(actions,node('p',t('Staging access by invitation only. Guest checkout will remain available when the store opens.','Acceso de prueba por invitación. La compra como invitado estará disponible al abrir la tienda.'),'account-note'));
   }
   auth.append(card);
   form.onsubmit=async event=>{
    event.preventDefault();if(busy)return;busy=true;submit.disabled=true;result.textContent=t('Working…','Procesando…');
    try{
-    if(next==='recover'&&new TextEncoder().encode(password.value).length>72){result.textContent=t('Use at most 72 UTF-8 bytes.','Usa hasta 72 bytes UTF-8.');return;}
+    if(next==='recover'&&(password.value.length<12||new TextEncoder().encode(password.value).length>72)){result.textContent=t('Use 12–72 characters (up to 72 UTF-8 bytes).','Usa de 12 a 72 caracteres (hasta 72 bytes UTF-8).');return;}
     if(next==='login'){
      const r=await db.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(r.error)throw Error();
      const user=await api.verify(db);if(!user){await db.auth.signOut({scope:'local'});throw Error();}account={db,user};await showDashboard();
     }else if(next==='register'){throw Error();
     }else if(next==='forgot'){
      const r=await db.auth.resetPasswordForEmail(email.value.trim(),{redirectTo:redirect('recovery')});if(r.error)throw Error();
-     showAuth('login',t('If the account exists, check your email and open the recovery link in this same browser.','Si la cuenta existe, revisa tu correo y abre el enlace de recuperación en este mismo navegador.'));
+     showAuth('verify-recovery',t('If the account exists, we sent a one-time recovery code. Check your email.','Si la cuenta existe, enviamos un código de recuperación de un solo uso. Revisa tu correo.'),email.value.trim());
+    }else if(next==='verify-recovery'){
+     const token=otp.value.trim();if(!/^[0-9]{6,10}$/.test(token)){result.textContent=t('Enter the numeric code from your newest email.','Introduce el código numérico del correo más reciente.');return;}
+     const r=await db.auth.verifyOtp({email:email.value.trim(),token,type:'recovery'});
+     if(r.error||!r.data?.session||!r.data?.user?.id){result.textContent=t('The recovery code is invalid or expired. Check the newest email or request a new code.','El código no es válido o ha caducado. Revisa el correo más reciente o solicita otro.');return;}
+     const user=await api.verify(db);if(!user||user.id!==r.data.user.id){await db.auth.signOut({scope:'local'});account=null;throw Error();}
+     account={db,user};return showAuth('recover',t('Code verified. Choose a new password.','Código verificado. Elige una contraseña nueva.'));
     }else if(next==='recover'){
      const user=await api.verify(db);if(!user||user.id!==account?.user?.id)throw Error();
      const r=await db.auth.updateUser({password:password.value});if(r.error)throw Error();await db.auth.signOut({scope:'local'});account=null;showAuth('login',t('Password updated. Sign in with your new password.','Contraseña actualizada. Inicia sesión con tu nueva contraseña.'));
     }
-   }catch{result.textContent=errorText;}finally{password.value='';busy=false;submit.disabled=false;}
+   }catch{result.textContent=errorText;}finally{password.value='';otp.value='';busy=false;submit.disabled=false;}
   };
  }
  async function showDashboard(){
@@ -92,6 +101,9 @@
      account={db,user};return kind==='invite'||kind==='recovery'?showAuth('recover'):showDashboard();
    }
    if(code){url.searchParams.delete('code');url.searchParams.delete('mode');history.replaceState(null,'',url);const response=await db.auth.exchangeCodeForSession(code);if(response.error)return showAuth('login',t('This link is expired or was opened in another browser. Request a new one.','El enlace caducó o se abrió en otro navegador. Solicita uno nuevo.'));const user=await api.verify(db);if(!user){await db.auth.signOut({scope:'local'});return showAuth('login',errorText);}account={db,user};if(requested==='recovery')return showAuth('recover');return showDashboard();}
+   if(requested==='recovery-code'||requested==='recovery'){
+    url.searchParams.delete('mode');history.replaceState(null,'',url);return showAuth('verify-recovery',t('Enter the recovery code from your newest email.','Introduce el código de recuperación del correo más reciente.'));
+   }
    const user=await api.verify(db);if(user){account={db,user};return showDashboard();}showAuth();
   }catch{info(errorText);}
  }
