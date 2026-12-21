@@ -1,6 +1,14 @@
 (() => {
     "use strict";
     const messages={
+"My Account": "Mi cuenta",
+"Refresh saved cart": "Actualizar carrito guardado",
+"Could not save your cart. Try again.": "No se pudo guardar el carrito. Intenta de nuevo.",
+"Save favorite": "Guardar favorito",
+"Remove favorite": "Quitar favorito",
+"Could not save your favorite. Try again.": "No se pudo guardar el favorito. Intenta de nuevo.",
+"Signed-in cart saved to your account. Some saved products may be unavailable.": "Carrito guardado en tu cuenta. Es posible que algunos productos guardados no estén disponibles.",
+"Saved cart unavailable. Refresh to try again.": "El carrito guardado no está disponible. Actualiza para intentarlo de nuevo.",
 "Back":"Atrás",
 "Pack size":"Tamaño del paquete",
 "Privacy Policy":"Política de privacidad",
