@@ -106,7 +106,14 @@ Deno.serve(async req=>{
    if(matches.length===1&&matches[0].test===true&&matches[0].status==="SUCCESS")return await result(matches[0]);
    if(matches.length||data.next)return reply({test_only:true,requires_reconciliation:true,matching_transactions:matches.length,statuses:matches.map(t=>String(t.status||"UNKNOWN").slice(0,30))},409);
    if(input.action==="test-linked-label-status")return reply({test_only:true,matching_transactions:0});
-   const rate=(await quote(true)).find(r=>r.provider+" "+r.service===shipping&&r.cents===amount&&typeof r.rate_id==="string"&&/^[a-f0-9]{32}$/i.test(r.rate_id));
+   let rate;
+   if(m.staging_paid_rate_id){
+    if(!/^[a-f0-9]{32}$/i.test(m.staging_paid_rate_id))return safeErr("Invalid original test rate ID.",409);
+    const original=await fetch("https://api.goshippo.com/rates/"+m.staging_paid_rate_id+"/",{headers,signal:AbortSignal.timeout(15000)});
+    if(!original.ok)return safeErr("Original test rate unavailable; no label purchased.",409);
+    const r=await original.json();
+    if(r.test===true&&r.currency==="USD"&&r.object_id===m.staging_paid_rate_id&&r.provider+" "+r.servicelevel?.name===shipping&&parseCents(r.amount)===amount)rate={rate_id:r.object_id};
+   }else rate=(await quote(true)).find(r=>r.provider+" "+r.service===shipping&&r.cents===amount&&typeof r.rate_id==="string"&&/^[a-f0-9]{32}$/i.test(r.rate_id));
    if(!rate)return safeErr("No test rate matches the paid service and amount. No label requested.",409);
    // This is an operator-only single test invocation. On any POST failure,
    // reconcile transaction history before any further attempt.
@@ -136,7 +143,7 @@ Deno.serve(async req=>{
    const isUuid=v=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
    if(!isUuid(input.order_id)||(input.mode==="account"&&!isUuid(input.user_id))||(input.mode==="guest"&&input.user_id!=null))return safeErr("Unique staging order ID and verified account ID required when applicable.");
    if(!stripeReady()||!shippoReady())return safeErr("Test providers required.",503);
-   const p=await product(service),rate=(await quote())[0];if(!rate)return safeErr("No eligible test rate.",503);
+   const p=await product(service),rate=(await quote(true))[0];if(!rate||!/^[a-f0-9]{32}$/i.test(rate.rate_id||""))return safeErr("No eligible test rate.",503);
    const order=input.order_id;
    const rpc=async(name,body)=>{const r=await fetch(STAGE+"/rest/v1/rpc/"+name,{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});if(!r.ok)fail();return r.status===204?null:r.json();};
    const reserved=await rpc("staging_test_reserve",{p_order:order,p_user:input.mode==="account"?input.user_id:null,p_shipping:rate.cents,p_policy:POLICY,p_ack:true,p_language:input.policy_language});
@@ -146,6 +153,7 @@ Deno.serve(async req=>{
     if(input.automatic_mail_test===true){
      if(await rpc("staging_auto_mail_enable",{p_order:order})!==true)fail();
      body.set("metadata[staging_auto_mail]","true");
+     body.set("metadata[staging_paid_rate_id]",rate.rate_id);
     }
     const session=await stripe("checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"staging-linked-v2-"+order},body});
     if(typeof session.id!=="string"||!/^cs_test_[A-Za-z0-9_]+$/.test(session.id)||typeof session.url!=="string"||new URL(session.url).origin!=="https://checkout.stripe.com"||session.amount_subtotal!==p.cents||session.amount_total!==reserved.total_cents)fail();
