@@ -25,6 +25,17 @@ function status(){
     element.setAttribute("role","status");
     return element;
 }
+const retentionTable="store_support_attachment_policy",holdsTable="store_support_attachment_holds";
+const retentionChoices=[7,14,30];
+function attachmentNotice(parent){
+    const notice=node("p",t("Customer-uploaded photos normally expire in 7–30 days unless retained for a warranty, return or unresolved issue. Written messages are kept.","Las fotos enviadas por clientes normalmente caducan en 7–30 días, salvo si se conservan por una garantía, devolución o problema sin resolver. Se guardan los mensajes escritos."));
+    parent.append(notice);
+    fetch(api.split("/functions/")[0]+"/rest/v1/"+retentionTable+"?select=retention_days&singleton=eq.true",{headers:{apikey:key},cache:"no-store",referrerPolicy:"no-referrer"})
+    .then(r=>r.ok?r.json():[]).then(rows=>{
+        const days=rows[0]?.retention_days;
+        if(retentionChoices.includes(days))notice.textContent=t(`Customer-uploaded photos are normally removed after ${days} days unless retained for a warranty, return or unresolved issue. Written messages are kept.`,`Las fotos enviadas por clientes normalmente se eliminan después de ${days} días, salvo si se conservan por una garantía, devolución o problema sin resolver. Se guardan los mensajes escritos.`);
+    }).catch(()=>{});
+}
 async function request(action,details={},owner=false){
     const headers={apikey:key,"Content-Type":"application/json"};
     if(owner){
@@ -188,6 +199,7 @@ function newRequest(parent,product){
     const trapLabel=label("Leave empty",trap);trapLabel.className="support-honeypot";trapLabel.setAttribute("aria-hidden","true");
     form.append(label(t("Email address","Correo electrónico"),email),label(t("Your question","Tu pregunta"),body),trapLabel);
     const attachments=photoPicker(form,t("Equipment or part photos (optional, up to 10)","Fotos del equipo o la refacción (opcional, hasta 10)"));
+    attachmentNotice(form);
     const result=status(),link=node("a");
     link.hidden=true;link.referrerPolicy="no-referrer";
     link.textContent=t("Open or bookmark your private reply link","Abre o guarda tu enlace privado de respuesta");
@@ -219,6 +231,7 @@ function privateReply(parent,hash){
     const trapLabel=label("Leave empty",trap);trapLabel.className="support-honeypot";trapLabel.setAttribute("aria-hidden","true");
     form.append(node("h2",t("Add a private follow-up","Agregar seguimiento privado")),label(t("Message (optional with photos)","Mensaje (opcional con fotos)"),body),trapLabel);
     const picker=photoPicker(form,t("Add up to 10 photos","Agrega hasta 10 fotos"));
+    attachmentNotice(form);
     form.append(send,sent);form.hidden=true;
     parent.append(node("h1",heading),result,content,replyGallery,refresh,form);
     const [id,token]=hash.split(".");
@@ -256,9 +269,33 @@ function ownerPanel(root){
     for(const [value,name] of [["pending","Pending"],["followups","Recent follow-ups"],["private","Private replies"],["public","Published"],["rejected","Rejected"],["all","All"]]){
         filter.append(new Option(name,value));
     }
-    root.append(node("h2","Product Q&A & Support"),label("Show requests",filter),refresh,result,rows);
+    const policy=node("select"),savePolicy=button("Save Attachment Retention"),policyResult=status();
+    for(const days of retentionChoices)policy.append(new Option(`${days} days`,String(days)));
+    policy.disabled=savePolicy.disabled=true;
+    const settings=node("div");settings.append(node("h3","Customer photo retention"),label("Remove unretained customer photos after",policy),savePolicy,policyResult);
+    root.append(node("h2","Product Q&A & Support"),settings,label("Show requests",filter),refresh,result,rows);
+    async function loadPolicy(){
+        policy.disabled=savePolicy.disabled=true;
+        try{
+            const {data,error}=await db.from(retentionTable).select("retention_days").eq("singleton",true).single();
+            if(error||!retentionChoices.includes(data?.retention_days))throw Error("Unavailable");
+            policy.value=String(data.retention_days);policyResult.textContent="Written messages and owner reply photos are not removed.";
+            policy.disabled=savePolicy.disabled=false;
+        }catch{policyResult.textContent="Attachment retention settings are not available.";}
+    }
+    savePolicy.onclick=async()=>{
+        const days=Number(policy.value);if(!retentionChoices.includes(days))return;
+        if(!confirm(`Change the retention period to ${days} days? Unretained older customer photos may expire at the next cleanup.`))return;
+        policy.disabled=savePolicy.disabled=true;
+        try{
+            const {data,error}=await db.from(retentionTable).update({retention_days:days}).eq("singleton",true).select("retention_days").single();
+            if(error||data?.retention_days!==days)throw Error("Unavailable");
+            policyResult.textContent="Retention period saved.";
+        }catch{policyResult.textContent="Could not save retention. Check your owner MFA session.";}
+        finally{policy.disabled=savePolicy.disabled=false;}
+    };
 
-    function card(row,productName){
+    function card(row,productName,held){
         const article=node("article");
         article.dataset.alertSupport=row.id;
         article.append(node("h3",row.kind==="product"?"Product question · "+(productName||"Product unavailable"):"Technical support"),
@@ -267,6 +304,23 @@ function ownerPanel(root){
         const original=node("p",row.body);original.lang=row.language;article.append(original);
         if(row.language==="es-MX")window.ownerLanguage?.incoming(article,row.body);
         const feedback=status();
+        const hold=button(held?"Release retention hold":"Keep customer photos");
+        hold.disabled=held===null;
+        const holdStatus=status();
+        holdStatus.textContent=held===null?"Attachment hold unavailable.":held?"Photos retained for this conversation.":"Normal photo retention applies.";
+        hold.onclick=async()=>{
+            if(held&&!confirm("Release this hold? Older customer photos may be removed at the next cleanup."))return;
+            hold.disabled=true;
+            try{
+                const response=held?await db.from(holdsTable).delete().eq("request_id",row.id).select("request_id").single():
+                    await db.from(holdsTable).insert({request_id:row.id}).select("request_id").single();
+                if(response.error||response.data?.request_id!==row.id)throw Error("Unavailable");
+                held=!held;hold.textContent=held?"Release retention hold":"Keep customer photos";
+                holdStatus.textContent=held?"Photos retained for this conversation, including follow-ups.":"Normal photo retention applies.";
+            }catch{holdStatus.textContent="Could not update hold. Check your owner MFA session.";}
+            finally{hold.disabled=false;}
+        };
+        article.append(hold,holdStatus);
         const photos=node("div"),show=button("View Private Photos"),activity=node("div"),followups=button("View Customer Follow-ups");
         followups.dataset.alertFollowups="";
         show.onclick=async()=>{
@@ -352,13 +406,18 @@ function ownerPanel(root){
             const ids=[...new Set(data.rows.map(row=>row.product_id).filter(Boolean))];
             const products=ids.length?(await db.from("products").select("id,name").in("id",ids)).data:[];
             const names=new Map((products||[]).map(product=>[product.id,product.name]));
-            for(const row of data.rows)rows.append(card(row,names.get(row.product_id)));
+            let heldIds=null;
+            if(data.rows.length){
+                const {data:holds,error}=await db.from(holdsTable).select("request_id").in("request_id",data.rows.map(row=>row.id));
+                if(!error)heldIds=new Set((holds||[]).map(row=>row.request_id));
+            }
+            for(const row of data.rows)rows.append(card(row,names.get(row.product_id),heldIds===null?null:heldIds.has(row.id)));
             result.textContent=data.rows.length?"":"No requests in this view.";
         }catch{result.textContent="Could not load requests. Check that you’re signed in as the owner.";}
         finally{refresh.disabled=false;}
     }
     refresh.onclick=load;filter.onchange=()=>{window.ownerAlertSupport="";load();};
-    document.querySelector('[data-owner-tab="product-support"]').addEventListener("click",load);
+    document.querySelector('[data-owner-tab="product-support"]').addEventListener("click",()=>{void loadPolicy();void load();});
 }
 
 if(el("owner-support"))ownerPanel(el("owner-support"));
@@ -377,3 +436,4 @@ if(productSection){
     window.addEventListener("product-support-ready",start);
     start();
 }
+
