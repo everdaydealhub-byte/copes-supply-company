@@ -16,6 +16,16 @@ async function stripe(path,options={}){
  const res=await fetch("https://api.stripe.com/v1/"+path,{...options,headers:{Authorization:"Bearer "+stripeKey(),...(options.headers||{})},signal:AbortSignal.timeout(15000)});
  if(!res.ok)fail();const data=await res.json();if(data.livemode!==false)fail();return data;
 }
+async function mailRpc(service,name,body){
+ const r=await fetch(STAGE+"/rest/v1/rpc/"+name,{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+ if(!r.ok)fail();return r.json();
+}
+async function dispatchMail(service,order){
+ try{
+  const r=await fetch(STAGE+"/functions/v1/staging-auto-mail",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({action:"dispatch",order_id:order}),signal:AbortSignal.timeout(25000)});
+  return r.ok?await r.json():null;
+ }catch{return null;}
+}
 async function quote(includeId=false){
  if(!shippoReady())fail();
  // Official Shippo documentation example addresses, no real customer address.
@@ -67,6 +77,59 @@ Deno.serve(async req=>{
    if(!res.ok)fail();const t=await res.json(),expected=input.tracking_fixture==="SHIPPO_TRANSIT"?"TRANSIT":"DELIVERED";if(t.tracking_status?.status!==expected||t.tracking_number!==input.tracking_fixture)fail();
    return reply({test_only:true,fixture:input.tracking_fixture,status:t.tracking_status.status,history_events:Array.isArray(t.tracking_history)?t.tracking_history.length:0,notice:"Simulated carrier tracking, not a real shipment."});
   }
+  // Private staging fulfillment probe: a complete paid linked Stripe session is
+  // required. Exact saved shipping service and cents must match the fresh test
+  // rate. Never buy a live label, substitute a service, or retry ambiguous POSTs.
+  if(["test-linked-label","test-linked-label-status"].includes(input.action)){
+   if(input.confirm_test_only!==true||!stripeReady()||!shippoReady()||typeof input.order_id!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(input.order_id)||typeof input.session_id!=="string"||!/^cs_test_[A-Za-z0-9_]+$/.test(input.session_id))return safeErr("Paid linked test order and explicit test-only confirmation required.");
+   const s=await stripe("checkout/sessions/"+encodeURIComponent(input.session_id)),m=s.metadata||{},amount=s.total_details?.amount_shipping;
+   if(s.id!==input.session_id||s.status!=="complete"||s.payment_status!=="paid"||s.currency!=="usd"||s.client_reference_id!==input.order_id||m.staging_harness!=="linked-test-v2"||m.staging_order_id!==input.order_id||m.policy_version!==POLICY||!Number.isSafeInteger(amount)||amount<1||s.amount_total!==s.amount_subtotal+amount)return safeErr("A matching paid linked test session is required.",409);
+   const shipping=String(m.shipping_service||"");
+   if(!/^(UPS|USPS) .+/.test(shipping))return safeErr("Unsupported paid shipping service.",409);
+   const metadata="COPE STAGING ORDER "+input.order_id+" - DO NOT MAIL";
+   const headers={Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"};
+   const result=async label=>{
+    if(label.test!==true||label.status!=="SUCCESS"||label.metadata!==metadata||typeof label.object_id!=="string"||typeof label.tracking_number!=="string"||!label.tracking_number||label.tracking_number.length>120||typeof label.label_url!=="string"||new URL(label.label_url).protocol!=="https:")fail();
+    let mail=null;
+    if(input.action==="test-linked-label"&&m.staging_auto_mail==="true"){
+     const saved=await mailRpc(service,"staging_auto_mail_record_label",{p_order:input.order_id,p_session:s.id,p_transaction:label.object_id,p_carrier:shipping.split(" ")[0],p_tracking:label.tracking_number});
+     if(saved!==true)return safeErr("Label exists; recording requires reconciliation.",409);
+     mail=await dispatchMail(service,input.order_id);
+     if(!mail)return safeErr("Label exists; mail dispatch requires reconciliation. Do not buy again.",503);
+    }
+    return reply({mail,test_only:true,order_id:input.order_id,carrier:shipping.split(" ")[0],service:shipping,rate_cents:amount,transaction_id:label.object_id,tracking_number:label.tracking_number,tracking_status:label.tracking_status||"UNKNOWN",label_format:"PDF_4x6",notice:"TEST LABEL — NOT FOR MAILING. Actual carrier scans not expected; no live postage."});
+   };
+   // Bound reconciliation window; refuse creation if full history cannot be checked.
+   const history=await fetch("https://api.goshippo.com/transactions/?results=100",{headers,signal:AbortSignal.timeout(15000)});
+   if(!history.ok)fail();const data=await history.json();if(!Array.isArray(data.results))fail();
+   const matches=data.results.filter(t=>t.metadata===metadata);
+   if(matches.length===1&&matches[0].test===true&&matches[0].status==="SUCCESS")return await result(matches[0]);
+   if(matches.length||data.next)return reply({test_only:true,requires_reconciliation:true,matching_transactions:matches.length,statuses:matches.map(t=>String(t.status||"UNKNOWN").slice(0,30))},409);
+   if(input.action==="test-linked-label-status")return reply({test_only:true,matching_transactions:0});
+   const rate=(await quote(true)).find(r=>r.provider+" "+r.service===shipping&&r.cents===amount&&typeof r.rate_id==="string"&&/^[a-f0-9]{32}$/i.test(r.rate_id));
+   if(!rate)return safeErr("No test rate matches the paid service and amount. No label requested.",409);
+   // This is an operator-only single test invocation. On any POST failure,
+   // reconcile transaction history before any further attempt.
+   const res=await fetch("https://api.goshippo.com/transactions/",{method:"POST",headers,body:JSON.stringify({rate:rate.rate_id,label_file_type:"PDF_4x6",async:false,metadata}),signal:AbortSignal.timeout(25000)});
+   if(!res.ok)return safeErr("Test label request requires reconciliation; do not blindly retry.",502);
+   const label=await res.json();
+   if(label.test!==true||label.status!=="SUCCESS")return reply({test_only:label.test===true,requires_reconciliation:true,status:String(label.status||"UNKNOWN").slice(0,30),messages:(Array.isArray(label.messages)?label.messages:[]).map(m=>({code:String(m.code||"none").replace(/[^A-Za-z0-9_-]/g,"").slice(0,50),source:String(m.source||"none").replace(/[^A-Za-z0-9_-]/g,"").slice(0,30)}))},502);
+   return await result(label);
+  }
+  if(input.action==="auto-mail-tracking-update"){
+   if(input.confirm_test_only!==true||!stripeReady()||!shippoReady()||!["TRANSIT","DELIVERED"].includes(input.status)||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(input.order_id||"")||!/^cs_test_[A-Za-z0-9_]+$/.test(input.session_id||""))return safeErr("Explicit paid test order and tracking fixture required.");
+   const s=await stripe("checkout/sessions/"+encodeURIComponent(input.session_id)),m=s.metadata||{};
+   if(s.id!==input.session_id||s.status!=="complete"||s.payment_status!=="paid"||s.client_reference_id!==input.order_id||m.staging_order_id!==input.order_id||m.staging_harness!=="linked-test-v2"||m.staging_auto_mail!=="true"||m.policy_version!==POLICY)return safeErr("Matching paid automatic-mail test order required.",409);
+   const fixture="SHIPPO_"+input.status;
+   const tr=await fetch("https://api.goshippo.com/tracks/shippo/"+fixture,{headers:{Authorization:"ShippoToken "+shippoKey(),"SHIPPO-API-VERSION":"2018-02-08"},signal:AbortSignal.timeout(12000)});
+   if(!tr.ok)return safeErr("Shippo test tracking unavailable.",502);
+   const t=await tr.json();
+   if(t.tracking_number!==fixture||t.tracking_status?.status!==input.status)return safeErr("Unexpected Shippo test tracking response.",409);
+   const ok=await mailRpc(service,"staging_auto_mail_tracking",{p_order:input.order_id,p_session:s.id,p_status:input.status});
+   if(ok!==true)return safeErr("Tracking not applied; inspect order state.",409);
+   const mailed=await dispatchMail(service,input.order_id);
+   return reply({test_only:true,fixture,status:input.status,mail:mailed},mailed?200:503);
+  }
   // Staging only: reserve or resume an exact unbound isolated order before requesting Stripe.
   if(input.action==="checkout-create-linked"){
    if(input.confirm_test_only!==true||input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||!["guest","account"].includes(input.mode))return safeErr("Explicit test-only consent and current policy required.");
@@ -80,6 +143,10 @@ Deno.serve(async req=>{
    if(reserved.order_id!==order||reserved.subtotal_cents!==p.cents||reserved.shipping_cents!==rate.cents||reserved.total_cents!==p.cents+rate.cents)fail();
    const body=new URLSearchParams({mode:"payment","allowed_payment_method_types[0]":"card",success_url:PREVIEW+"/?test_checkout_return=1",cancel_url:PREVIEW+"/?test_checkout_cancelled=1",customer_email:"cope-test-guest@example.com",client_reference_id:order,"metadata[staging_harness]":"linked-test-v2","metadata[staging_order_id]":order,"metadata[policy_version]":POLICY,"metadata[policy_language]":input.policy_language,"metadata[shipping_service]":rate.provider+" "+rate.service,"line_items[0][price_data][currency]":"usd","line_items[0][price_data][product_data][name]":"STAGING TEST ONLY — "+p.name,"line_items[0][price_data][unit_amount]":String(p.cents),"line_items[0][quantity]":"1","shipping_options[0][shipping_rate_data][type]":"fixed_amount","shipping_options[0][shipping_rate_data][display_name]":"TEST "+rate.provider+" "+rate.service,"shipping_options[0][shipping_rate_data][fixed_amount][currency]":"usd","shipping_options[0][shipping_rate_data][fixed_amount][amount]":String(rate.cents)});
    try{
+    if(input.automatic_mail_test===true){
+     if(await rpc("staging_auto_mail_enable",{p_order:order})!==true)fail();
+     body.set("metadata[staging_auto_mail]","true");
+    }
     const session=await stripe("checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"staging-linked-v2-"+order},body});
     if(typeof session.id!=="string"||!/^cs_test_[A-Za-z0-9_]+$/.test(session.id)||typeof session.url!=="string"||new URL(session.url).origin!=="https://checkout.stripe.com"||session.amount_subtotal!==p.cents||session.amount_total!==reserved.total_cents)fail();
     await rpc("staging_test_bind",{p_order:order,p_session:session.id});

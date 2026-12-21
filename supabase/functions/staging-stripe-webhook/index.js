@@ -48,6 +48,13 @@ export async function handle(req,env,fetcher=fetch){
   const db=await fetcher(STAGE+"/rest/v1/rpc/staging_test_apply_event",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_event:event.id,p_order:id,p_session:s.id,p_outcome:outcome,p_total:s.amount_total}),signal:AbortSignal.timeout(12000)});
   if(!db.ok)return reply(503,"Staging lifecycle unavailable; retry required");
   const result=await db.json();if(![outcome,"duplicate","already settled"].includes(result))return reply(503,"Unexpected settlement state");
+  if(outcome==="paid"&&s.metadata?.staging_auto_mail==="true"){
+   if(object.metadata?.staging_auto_mail!=="true")return reply(409,"Automatic mail flag mismatch");
+   try{
+    const sent=await fetcher(STAGE+"/functions/v1/staging-auto-mail",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({action:"dispatch",order_id:id}),signal:AbortSignal.timeout(25000)});
+    if(!sent.ok)return reply(503,"Payment settled; mail dispatch requires reconciliation");
+   }catch{return reply(503,"Payment settled; mail dispatch unavailable");}
+  }
   console.log("Signed linked staging webhook verified:",result);
   return reply(200,result);
  }catch{return reply(400,"Invalid or unverifiable event");}
