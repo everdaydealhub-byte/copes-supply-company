@@ -20,8 +20,8 @@ async function quote(includeId=false){
  if(!shippoReady())fail();
  // Official Shippo documentation example addresses, no real customer address.
  const res=await fetch("https://api.goshippo.com/shipments/",{method:"POST",headers:{Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},body:JSON.stringify({
-  address_from:{name:"STAGING TEST",street1:"215 Clayton St.",city:"San Francisco",state:"CA",zip:"94117",country:"US"},
-  address_to:{name:"STAGING TEST",street1:"965 Mission St.",city:"San Francisco",state:"CA",zip:"94105",country:"US"},
+  address_from:{name:"STAGING TEST",phone:"4155550100",email:"cope-test-guest@example.com",street1:"215 Clayton St.",city:"San Francisco",state:"CA",zip:"94117",country:"US"},
+  address_to:{name:"STAGING TEST",phone:"4155550100",email:"cope-test-guest@example.com",street1:"965 Mission St.",city:"San Francisco",state:"CA",zip:"94105",country:"US"},
   parcels:[{length:"12",width:"4",height:"2.5",distance_unit:"in",weight:"12",mass_unit:"oz"}],async:false
  }),signal:AbortSignal.timeout(25000)});
  if(!res.ok)fail();const s=await res.json();if(s.test!==true||!Array.isArray(s.rates))fail();
@@ -49,7 +49,7 @@ Deno.serve(async req=>{
   if(input.action==="test-label"){
    if(input.confirm_test_only!==true||!shippoReady())return safeErr("Explicit test-only label confirmation and test key required.",400);
    const rate=(await quote(true)).find(r=>r.provider==="USPS"&&typeof r.rate_id==="string"&&/^[a-f0-9]{32}$/i.test(r.rate_id));if(!rate)return safeErr("No eligible USPS test rate.",503);
-   const res=await fetch("https://api.goshippo.com/transactions/",{method:"POST",headers:{Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},body:JSON.stringify({rate:rate.rate_id,label_file_type:"PDF_4x6",async:false,metadata:"COPE STAGING TEST - DO NOT MAIL"}),signal:AbortSignal.timeout(25000)});
+   const res=await fetch("https://api.goshippo.com/transactions/",{method:"POST",headers:{Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},body:JSON.stringify({rate:rate.rate_id,label_file_type:"PDF_4x6",async:false,metadata:"COPE STAGING TEST v2 - DO NOT MAIL"}),signal:AbortSignal.timeout(25000)});
    if(!res.ok)fail();const label=await res.json();if(label.test!==true||label.status!=="SUCCESS"||typeof label.tracking_number!=="string"||!label.tracking_number||typeof label.label_url!=="string"||new URL(label.label_url).protocol!=="https:")fail();
    return reply({test_only:true,carrier:rate.provider,service:rate.service,rate_cents:rate.cents,transaction_id:label.object_id,tracking_number:label.tracking_number,tracking_status:label.tracking_status||"UNKNOWN",label_url:label.label_url,label_format:"PDF_4x6",notice:"TEST LABEL — NOT FOR MAILING; no real postage or shipment."});
   }
@@ -58,8 +58,8 @@ Deno.serve(async req=>{
    const res=await fetch("https://api.goshippo.com/transactions/?results=20",{headers:{Authorization:"ShippoToken "+shippoKey(),"SHIPPO-API-VERSION":"2018-02-08"},signal:AbortSignal.timeout(15000)});
    if(!res.ok)return safeErr("Unable to inspect recent test transactions.",502);
    const data=await res.json();if(!Array.isArray(data.results))fail();
-   const matches=data.results.filter(t=>t.test===true&&t.metadata==="COPE STAGING TEST - DO NOT MAIL");
-   return reply({test_only:true,matched_transactions:matches.length,transactions:matches.map(t=>({status:String(t.status||"UNKNOWN").slice(0,30),has_label:typeof t.label_url==="string"&&t.label_url.startsWith("https://"),has_tracking:!!t.tracking_number,messages:(Array.isArray(t.messages)?t.messages:[]).map(m=>({code:String(m.code||"none").replace(/[^A-Za-z0-9_-]/g,"").slice(0,50),source:String(m.source||"none").replace(/[^A-Za-z0-9_-]/g,"").slice(0,30)}))}))});
+   const matches=data.results.filter(t=>t.test===true&&["COPE STAGING TEST - DO NOT MAIL","COPE STAGING TEST v2 - DO NOT MAIL"].includes(t.metadata));
+   return reply({test_only:true,matched_transactions:matches.length,transactions:matches.map(t=>({version:t.metadata.includes("v2")?"v2":"v1",status:String(t.status||"UNKNOWN").slice(0,30),has_label:typeof t.label_url==="string"&&t.label_url.startsWith("https://"),has_tracking:!!t.tracking_number,messages:(Array.isArray(t.messages)?t.messages:[]).map(m=>({code:String(m.code||"none").replace(/[^A-Za-z0-9_-]/g,"").slice(0,50),source:String(m.source||"none").replace(/[^A-Za-z0-9_-]/g,"").slice(0,30),categories:["phone","email","address","zip","postal","account","credentials","weight","dimension","name","service","carrier"].filter(word=>String(m.text||"").toLowerCase().includes(word))}))}))});
   }
   if(input.action==="test-tracking"){
    if(!shippoReady()||!["SHIPPO_TRANSIT","SHIPPO_DELIVERED"].includes(input.tracking_fixture))return safeErr("Use a documented test tracking fixture only.");
