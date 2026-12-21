@@ -1,3 +1,4 @@
+import { dispatchLiveMail } from "../_shared/live-transactional-mail.js";
 import { hasOwnerAal2Claim } from "../_shared/owner-assurance.ts";
 import {combineParcelRates,carrierParcel,MAX_PARCELS,orderDelivery} from "./parcel-plan.js";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
@@ -135,6 +136,7 @@ async function saveLabel(order: any, label: any, rate: any, parcels?: any[]) {
         ...(parcels ? {parcel_labels:parcels} : {})
     });
     if (changed.length !== 1) throw new RequestError("Label is in Shippo. Reconcile its transaction before trying again.");
+    try { await dispatchLiveMail(base,databaseHeaders,order.id); } catch { console.warn("Transactional notification requires reconciliation"); }
     return { tracking_number:label.tracking_number };
 }
 
@@ -409,7 +411,7 @@ async function synchronize() {
         if (results.some(scan=>!scan?.status)) return 0;
         const complete=results.every(scan=>scan.status==="DELIVERED");
         const values: Record<string, unknown> = { shipment_tracking_status:complete?"DELIVERED":
-            parcels.length===1?results[0].status:results.filter(scan=>scan.status==="DELIVERED").length+"/"+parcels.length+" DELIVERED" };
+            parcels.length===1?results[0].status:results.some(scan=>scan.status==="DELIVERED")?results.filter(scan=>scan.status==="DELIVERED").length+"/"+parcels.length+" DELIVERED":results.some(scan=>scan.status==="TRANSIT")?"TRANSIT":"UNKNOWN" };
         if (complete) values.delivered_at=orderDelivery(results,o.created_at);
         return (await patch("live_orders?id=eq." + o.id + "&status=eq.paid&delivered_at=is.null&fulfillment_state=eq.shipped",
             values)).length;
@@ -429,10 +431,18 @@ async function synchronize() {
         return releaseExpiredOrder(o,stripe);
     }));
     await Promise.all([...paymentTasks,...trackingTasks,...refundTasks,...expirationTasks]);
-    const jobs = await rows("live_notification_queue?state=eq.pending&kind=in.(customer_delivery,customer_review,customer_cancel,customer_refund)" +
+    const jobs = await rows("live_notification_queue?state=eq.pending&kind=in.(customer_review,customer_cancel,customer_refund)" +
         "&available_at=lte." + date() + "&order=available_at.asc&limit=10");
     if (resend) await Promise.all(jobs.map((job: any) => run(() => sendDueEmail(job,resend))));
     else if (jobs.length) warnings++;
+    // Retry only untouched pending rows; never re-claim sending/review rows.
+    const transactional = await rows("live_notification_queue?state=eq.pending&kind=in.(customer_confirmation,customer_receipt,customer_label,customer_shipment,customer_transit,customer_delivery)&available_at=lte."+date()+"&select=order_id&order=available_at.asc&limit=12");
+    if (resend) await Promise.all([...new Set(transactional.map((j:any)=>j.order_id))].slice(0,4).map(id=>run(async()=>{
+        const report=await dispatchLiveMail(base,databaseHeaders,id);
+        warnings+=report.review;
+        return report.sent;
+    })));
+    else if(transactional.length) warnings++;
     return { updated,warnings };
 }
 
