@@ -14,6 +14,9 @@ if(!Deno.env.get("SHIPPO_LIVE_API_KEY")?.startsWith("shippo_live_")||Deno.env.ge
 const stripe=(Deno.env.get("STRIPE_LIVE_SECRET_KEY")||"").trim();
 if(!/^(sk|rk)_live_/.test(stripe)||!Deno.env.get("STRIPE_LIVE_WEBHOOK_SECRET")?.startsWith("whsec_"))return out({error:"Payment configuration unavailable."},503);
 const raw=await req.text();if(raw.length>20000)return out({error:"Cart too large"},413);const input=JSON.parse(raw);
+ if(input?.policy_acknowledged!==true||typeof input.policy_version!=="string"||input.policy_version.length>80||!["en","es-MX"].includes(input.policy_language))return out({error:"Review and accept the current store policies before checkout."},400);
+ const currentPolicies=await read("checkout_policy_versions?active=eq.true&select=version");
+ if(currentPolicies.length!==1||currentPolicies[0].version!==input.policy_version)return out({error:"Review and accept the current store policies before checkout."},409);
  const requested=input.items;
  if(!Array.isArray(requested)||requested.length<1||requested.length>40)return out({error:"Add items to cart first"},400);
  const products=await read("products?active=eq.true&out_of_stock=eq.false&select=sku,name,category,description,price,stock_quantity");
@@ -46,7 +49,7 @@ const budget=await fetch(base+"/rest/v1/rpc/claim_checkout_budget",{method:"POST
 if(!budget.ok)return out({error:"Checkout is temporarily unavailable. Please try again shortly."},503);
 if(await budget.json()!==true)return out({error:"The store is busy. Please try again shortly."},429);
 const id=crypto.randomUUID(),expiry=Math.floor(Date.now()/1000)+35*60;
-const reserve=await fetch(base+"/rest/v1/rpc/start_live_order",{method:"POST",headers:h,body:JSON.stringify({p_id:id,p_quote:quote,p_fingerprint:fingerprint,p_rate:rateId,p_items:items,p_subtotal:subtotal,p_pieces:pieces,p_expiry:new Date(expiry*1000).toISOString()})});
+const reserve=await fetch(base+"/rest/v1/rpc/start_live_order_with_policy",{method:"POST",headers:h,body:JSON.stringify({p_id:id,p_quote:quote,p_fingerprint:fingerprint,p_rate:rateId,p_items:items,p_subtotal:subtotal,p_pieces:pieces,p_expiry:new Date(expiry*1000).toISOString(),p_policy_version:input.policy_version,p_policy_acknowledged:input.policy_acknowledged,p_policy_language:input.policy_language})});
 if(!reserve.ok)return out({error:"Cart or shipping quote no longer available. Refresh shipping rates."},409);
 const order=(await read("live_orders?id=eq."+id+"&select=shipping_cents,shipping_service"))[0];
 if(!order)throw Error("Missing order");
