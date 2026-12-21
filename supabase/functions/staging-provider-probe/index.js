@@ -16,7 +16,7 @@ async function stripe(path,options={}){
  const res=await fetch("https://api.stripe.com/v1/"+path,{...options,headers:{Authorization:"Bearer "+stripeKey(),...(options.headers||{})},signal:AbortSignal.timeout(15000)});
  if(!res.ok)fail();const data=await res.json();if(data.livemode!==false)fail();return data;
 }
-async function quote(){
+async function quote(includeId=false){
  if(!shippoReady())fail();
  // Official Shippo documentation example addresses, no real customer address.
  const res=await fetch("https://api.goshippo.com/shipments/",{method:"POST",headers:{Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},body:JSON.stringify({
@@ -25,7 +25,7 @@ async function quote(){
   parcels:[{length:"12",width:"4",height:"2.5",distance_unit:"in",weight:"12",mass_unit:"oz"}],async:false
  }),signal:AbortSignal.timeout(25000)});
  if(!res.ok)fail();const s=await res.json();if(s.test!==true||!Array.isArray(s.rates))fail();
- const rates=s.rates.flatMap(r=>{const cents=parseCents(r.amount);return r.test===true&&r.currency==="USD"&&["UPS","USPS"].includes(r.provider)&&Number.isInteger(cents)&&cents>0&&cents<50000?[{provider:r.provider,service:String(r.servicelevel?.name||r.provider).slice(0,80),cents}]:[];}).sort((a,b)=>a.cents-b.cents);
+ const rates=s.rates.flatMap(r=>{const cents=parseCents(r.amount);return r.test===true&&r.currency==="USD"&&["UPS","USPS"].includes(r.provider)&&Number.isInteger(cents)&&cents>0&&cents<50000?[{provider:r.provider,service:String(r.servicelevel?.name||r.provider).slice(0,80),cents,...(includeId&&typeof r.object_id==='string'?{rate_id:r.object_id}:{})}]:[];}).sort((a,b)=>a.cents-b.cents);
  return rates;
 }
 async function product(service){
@@ -43,9 +43,22 @@ Deno.serve(async req=>{
  if(Deno.env.get("SUPABASE_URL")!==STAGE||req.method!=="POST"||!authorized||!service)return safeErr("Not allowed.",403);
  let input;try{const raw=await req.text();if(raw.length>2048)return safeErr("Invalid request.");input=JSON.parse(raw);}catch{return safeErr("Invalid request.");}
  try{
-  if(input.action==="configuration")return reply({staging:true,stripe_test_key_configured:stripeReady(),shippo_test_key_configured:shippoReady(),public_checkout_enabled:false,label_purchase_enabled:false});
+  if(input.action==="configuration")return reply({staging:true,stripe_test_key_configured:stripeReady(),shippo_test_key_configured:shippoReady(),public_checkout_enabled:false,label_purchase_enabled:false,test_label_generation_enabled:true});
   if(input.action==="stripe-status"){if(!stripeReady())return safeErr("Stripe test key missing or invalid.",503);await stripe("balance");return reply({stripe_livemode:false});}
   if(input.action==="shipping-quote"){if(!shippoReady())return safeErr("Shippo test key missing or invalid.",503);return reply({shippo_test:true,parcel:"100-pack fixture (12 x 4 x 2.5 in, 12 oz test weight)",rates:await quote(),label_purchase:false});}
+  if(input.action==="test-label"){
+   if(input.confirm_test_only!==true||!shippoReady())return safeErr("Explicit test-only label confirmation and test key required.",400);
+   const rate=(await quote(true)).find(r=>r.provider==="USPS"&&typeof r.rate_id==="string"&&/^[a-f0-9]{32}$/i.test(r.rate_id));if(!rate)return safeErr("No eligible USPS test rate.",503);
+   const res=await fetch("https://api.goshippo.com/transactions/",{method:"POST",headers:{Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},body:JSON.stringify({rate:rate.rate_id,label_file_type:"PDF_4x6",async:false,metadata:"COPE STAGING TEST - DO NOT MAIL"}),signal:AbortSignal.timeout(25000)});
+   if(!res.ok)fail();const label=await res.json();if(label.test!==true||label.status!=="SUCCESS"||typeof label.tracking_number!=="string"||!label.tracking_number||typeof label.label_url!=="string"||new URL(label.label_url).protocol!=="https:")fail();
+   return reply({test_only:true,carrier:rate.provider,service:rate.service,rate_cents:rate.cents,transaction_id:label.object_id,tracking_number:label.tracking_number,tracking_status:label.tracking_status||"UNKNOWN",label_url:label.label_url,label_format:"PDF_4x6",notice:"TEST LABEL — NOT FOR MAILING; no real postage or shipment."});
+  }
+  if(input.action==="test-tracking"){
+   if(!shippoReady()||!["SHIPPO_TRANSIT","SHIPPO_DELIVERED"].includes(input.tracking_fixture))return safeErr("Use a documented test tracking fixture only.");
+   const res=await fetch("https://api.goshippo.com/tracks/shippo/"+input.tracking_fixture,{headers:{Authorization:"ShippoToken "+shippoKey(),"SHIPPO-API-VERSION":"2018-02-08"},signal:AbortSignal.timeout(15000)});
+   if(!res.ok)fail();const t=await res.json(),expected=input.tracking_fixture==="SHIPPO_TRANSIT"?"TRANSIT":"DELIVERED";if(t.tracking_status?.status!==expected||t.tracking_number!==input.tracking_fixture)fail();
+   return reply({test_only:true,fixture:input.tracking_fixture,status:t.tracking_status.status,history_events:Array.isArray(t.tracking_history)?t.tracking_history.length:0,notice:"Simulated carrier tracking, not a real shipment."});
+  }
   if(input.action==="checkout-create"){
    if(input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||input.mode!=="guest")return safeErr("Guest test requires current policy acknowledgment.");
    if(!stripeReady()||!shippoReady())return safeErr("Both test credentials are required.",503);
