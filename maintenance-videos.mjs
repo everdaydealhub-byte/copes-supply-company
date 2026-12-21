@@ -96,7 +96,6 @@ function videoCard(video, spanish, type) {
 }
 
 async function storefront() {
-    const channel = document.getElementById("maintenance-channel");
     const list = document.getElementById("maintenance-videos");
     try {
         const response = await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/rest/v1/" + table + "?select=channel_url,videos&id=eq.true", {
@@ -107,8 +106,6 @@ async function storefront() {
         if (!settings) return;
         const url = youtubeUrl(settings.channel_url, true);
         if (url) {
-            channel.href = url;
-            channel.hidden = false;
             showChannelPreview(url);
         }
         const spanish = document.documentElement.lang === "es-MX";

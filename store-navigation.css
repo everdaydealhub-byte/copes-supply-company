@@ -1,0 +1,24 @@
+#store-nav,#product-page-nav{position:sticky;top:0;z-index:35;align-items:center;border-bottom:1px solid #294768}
+#store-back:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:5px;width:auto;min-height:44px;margin:0;padding:0 10px;border:1px solid #5f9ecb;border-radius:8px;background:#142439;color:#b5dfff;font:700 .9rem system-ui;white-space:nowrap;cursor:pointer}
+#store-back:focus-visible{outline:2px solid #83c8ff;outline-offset:2px}
+.store-policy{max-width:850px;padding:30px 20px;line-height:1.65}
+.store-policy h2{text-align:left}.store-policy p{overflow-wrap:anywhere}
+.store-footer-links{display:flex;gap:10px 20px;flex-wrap:wrap;justify-content:center;max-width:950px;margin:0 auto 14px}
+.store-footer-links a{color:#83c8ff;padding:4px 0}
+#maintenance-channel-preview{display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center}
+#maintenance-channel-preview .channel-action{color:#83c8ff;text-decoration:underline}
+.hero{padding-bottom:28px}.hero p:last-child{margin-bottom:0}
+#maintenance-tips{padding-block:28px}
+#joint-catalog .joint-shared{max-width:720px;width:100%;margin:auto}
+.joint-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
+.joint-options label{display:grid;gap:6px}.joint-options select{min-height:44px;background:#192332;color:white;border:1px solid #527398;border-radius:6px;font:inherit;padding:7px}
+@media(max-width:760px){
+ #store-nav.is-mobile:has(#store-back:not([hidden])){grid-template-columns:auto auto minmax(0,1fr) auto minmax(0,94px);gap:4px;padding-inline:5px}
+ #store-nav.is-mobile:has(#store-back:not([hidden])) .site-language{min-width:0}
+ #store-nav.is-mobile:has(#store-back:not([hidden])) .site-language select{width:100%;padding-inline:3px;font-size:.8rem}
+ #store-nav.is-mobile:has(#store-back:not([hidden])) .store-share-button{padding-inline:5px}
+ #store-back:not([hidden]){font-size:.82rem;padding-inline:6px}
+ #product-page-nav{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:7px}
+ #product-page-nav > a{font-size:.84rem}
+ #product-page-nav .site-language>span{display:none}
+}
