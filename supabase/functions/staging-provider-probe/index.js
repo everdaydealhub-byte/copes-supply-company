@@ -34,9 +34,13 @@ async function product(service){
  if(rows.length!==1||!Number.isSafeInteger(cents)||cents<50||cents>10000)fail();return {name:String(p.name).slice(0,100),cents};
 }
 Deno.serve(async req=>{
- // Do not allow browser or public client access; this operator-only harness is called from the dashboard Test panel with service_role.
+ // New secret API keys are not JWTs. The staging-only function authenticates
+ // the exact default server key from the vault, or legacy service-role bearer.
+ // Never accepts publishable keys, user JWTs, or anonymous requests.
  const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
- if(Deno.env.get("SUPABASE_URL")!==STAGE||req.method!=="POST"||!same(req.headers.get("authorization")||"","Bearer "+service)||!service)return safeErr("Not allowed.",403);
+ let defaultSecret="";try{defaultSecret=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}").default||"";}catch{}
+ const authorized=(service&&same(req.headers.get("authorization")||"","Bearer "+service))||(defaultSecret.startsWith("sb_secret_")&&same(req.headers.get("apikey")||"",defaultSecret));
+ if(Deno.env.get("SUPABASE_URL")!==STAGE||req.method!=="POST"||!authorized||!service)return safeErr("Not allowed.",403);
  let input;try{const raw=await req.text();if(raw.length>2048)return safeErr("Invalid request.");input=JSON.parse(raw);}catch{return safeErr("Invalid request.");}
  try{
   if(input.action==="configuration")return reply({staging:true,stripe_test_key_configured:stripeReady(),shippo_test_key_configured:shippoReady(),public_checkout_enabled:false,label_purchase_enabled:false});
