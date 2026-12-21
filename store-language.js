@@ -1,6 +1,7 @@
 (() => {
     "use strict";
     const messages={
+"When checkout opens, you can check out as a guest without creating an account. Signing in is optional.":"Cuando se habiliten las compras, podrás comprar como invitado sin crear una cuenta. Iniciar sesión es opcional.",
 "I have read and agree to the store policies above.":"He leído y acepto las políticas de la tienda anteriores.",
 "Policy acknowledgment will be available when online checkout opens.":"La aceptación de políticas estará disponible cuando se habiliten las compras en línea.",
 "Select a shipping service before accepting the policies.":"Selecciona un servicio de envío antes de aceptar las políticas.",
