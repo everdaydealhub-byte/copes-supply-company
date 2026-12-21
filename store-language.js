@@ -1,6 +1,12 @@
 (() => {
     "use strict";
     const messages={
+"I have read and agree to the store policies above.":"He leído y acepto las políticas de la tienda anteriores.",
+"Policy acknowledgment will be available when online checkout opens.":"La aceptación de políticas estará disponible cuando se habiliten las compras en línea.",
+"Select a shipping service before accepting the policies.":"Selecciona un servicio de envío antes de aceptar las políticas.",
+"Policies acknowledged.":"Políticas aceptadas.",
+"Review and accept the policies before proceeding.":"Revisa y acepta las políticas antes de continuar.",
+"Review and accept the current store policies before checkout.":"Revisa y acepta las políticas vigentes antes de completar la compra.",
 "Back":"Atrás",
 "Pack size":"Tamaño del paquete",
 "Privacy Policy":"Política de privacidad",

@@ -461,6 +461,7 @@ footer {
 <div id="live-rate-results" aria-live="polite"></div>
 <h3>3. Secure payment</h3>
 <p class="cart-notice">Sales tax is calculated by Stripe before payment. Shipping rates depend on the destination and actual packed size and weight.</p>
+<div class="cart-notice" id="checkout-policy-disclosure" style="border:1px solid #395b78;border-radius:8px;padding:12px;margin:12px 0"><p style="margin:0 0 8px"><a class="shop-link" target="_blank" rel="noopener" href="#terms">Terms &amp; Conditions</a> · <a class="shop-link" target="_blank" rel="noopener" href="#shipping">Shipping &amp; Delivery</a> · <a class="shop-link" target="_blank" rel="noopener" href="#returns">Returns &amp; Refunds</a> · <a class="shop-link" target="_blank" rel="noopener" href="#privacy">Privacy Policy</a> · <a class="shop-link" target="_blank" rel="noopener" href="#payment-security">Payment Security</a></p><label style="display:flex;align-items:flex-start;gap:10px;line-height:1.5"><input id="checkout-policy-ack" type="checkbox" disabled style="width:20px;height:20px;flex-shrink:0;margin:2px 0 0"><span>I have read and agree to the store policies above.</span></label><p id="checkout-policy-notice" style="margin:8px 0 0" role="status">Policy acknowledgment will be available when online checkout opens.</p></div>
 <button id="live-checkout-button" type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
 <p id="live-checkout-status" role="status" aria-live="polite" class="cart-notice"></p>
 </div>
@@ -549,7 +550,7 @@ footer {
 <section id="payment-security" class="store-policy" data-policy-view hidden><h2>Payment Security</h2><p>When checkout opens, payments will be handled by Stripe and shipping details will be shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p></section>
 <footer><div class="store-footer-links" aria-label="Store information"><a href="#contact">Contact Us</a><a href="#about">About Us</a><a href="#shipping">Shipping &amp; Delivery</a><a href="#returns">Returns &amp; Refunds</a><a href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="#payment-security">Payment Security</a><a href="#support">Customer Support</a></div><strong>COPE'S SUPPLY COMPANY</strong><p><span>Proudly Based in Tennessee, USA</span> · <span>&copy; 2026 Cope's Supply Company.</span></p></footer>
 
-<script src="store-language.js?v=stage-1"></script>
+<script src="store-language.js?v=policy-1"></script>
 <script>
 (() => {
  const nav=document.getElementById("store-nav");
@@ -646,8 +647,17 @@ function bulkRate(pieces){return pieces>=1000?9:pieces>=500?10:0;}
 const LIVE_STOREFRONT_READY=false;
 const checkoutBase="https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/";
 const checkoutHeaders={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"};
+const CHECKOUT_POLICY_VERSION="2026-12-21.prelaunch-v1";
+const policyAck=el("checkout-policy-ack");
 let shippingSelection=null,quoteGeneration=0,checkoutBusy=false;
-function invalidateShipping(){quoteGeneration++;shippingSelection=null;el("live-rate-results").replaceChildren();el("live-shipping-total").textContent=storeLanguage.t("Calculated at checkout");el("live-checkout-button").disabled=true;}
+function updatePolicyState(){
+ const ready=LIVE_STOREFRONT_READY&&!!shippingSelection&&!!cart.size&&!checkoutBusy;
+ policyAck.disabled=!ready;
+ el("live-checkout-button").disabled=!(ready&&policyAck.checked);
+ el("checkout-policy-notice").textContent=storeLanguage.t(!LIVE_STOREFRONT_READY?"Policy acknowledgment will be available when online checkout opens.":!shippingSelection?"Select a shipping service before accepting the policies.":policyAck.checked?"Policies acknowledged.":"Review and accept the policies before proceeding.");
+}
+policyAck.addEventListener("change",updatePolicyState);
+function invalidateShipping(){quoteGeneration++;shippingSelection=null;el("live-rate-results").replaceChildren();el("live-shipping-total").textContent=storeLanguage.t("Calculated at checkout");policyAck.checked=false;updatePolicyState();}
 function checkoutItems(){return Array.from(cart,([sku,quantity])=>({sku,quantity}));}
 function checkoutAddress(){const d=new FormData(el("live-address-form"));return {name:String(d.get("name")||"").trim(),line1:String(d.get("line1")||"").trim(),line2:String(d.get("line2")||"").trim(),city:String(d.get("city")||"").trim(),state:String(d.get("state")||"").trim(),postal_code:String(d.get("postal_code")||"").trim(),country:"US"};}
 el("live-address-fields").disabled=!LIVE_STOREFRONT_READY;
@@ -664,14 +674,14 @@ el("live-address-form").addEventListener("submit",async e=>{
   if(typeof result.quote_id!=="string"||!Array.isArray(result.rates))throw Error(storeLanguage.t("Invalid shipping response."));
   const rates=result.rates.filter(r=>["UPS","USPS"].includes(r.carrier)&&typeof r.service==="string"&&typeof r.rate_id==="string"&&Number.isSafeInteger(r.cents)&&r.cents>=0);
   if(!rates.length)throw Error(storeLanguage.t("No available shipping service for this cart and address."));
-  for(const r of rates){const label=node("label",undefined,"checkout-rate"),radio=node("input");radio.type="radio";radio.name="live-shipping-rate";radio.addEventListener("change",()=>{if(generation!==quoteGeneration||checkoutBusy)return;shippingSelection={quote_id:result.quote_id,rate_id:r.rate_id};el("live-shipping-total").textContent=money(r.cents);el("live-checkout-button").disabled=false;status.textContent=storeLanguage.t("Shipping selected")+(result.parcel_count>1?storeLanguage.t(" for ")+result.parcel_count+storeLanguage.t(" parcels"):"")+storeLanguage.t(". Sales tax is calculated at secure checkout.");});label.append(radio,node("span",r.carrier+" — "+r.service),node("strong",money(r.cents)));el("live-rate-results").append(label);}
+  for(const r of rates){const label=node("label",undefined,"checkout-rate"),radio=node("input");radio.type="radio";radio.name="live-shipping-rate";radio.addEventListener("change",()=>{if(generation!==quoteGeneration||checkoutBusy)return;shippingSelection={quote_id:result.quote_id,rate_id:r.rate_id};el("live-shipping-total").textContent=money(r.cents);policyAck.checked=false;updatePolicyState();status.textContent=storeLanguage.t("Shipping selected")+(result.parcel_count>1?storeLanguage.t(" for ")+result.parcel_count+storeLanguage.t(" parcels"):"")+storeLanguage.t(". Sales tax is calculated at secure checkout.");});label.append(radio,node("span",r.carrier+" — "+r.service),node("strong",money(r.cents)));el("live-rate-results").append(label);}
   status.textContent=storeLanguage.t("Select a shipping service to continue.");
  }catch(e){if(generation===quoteGeneration)status.textContent=e instanceof Error?e.message:storeLanguage.t("Shipping rates unavailable.");}finally{button.disabled=false;}
 });
 el("live-checkout-button").addEventListener("click",async()=>{
- if(!LIVE_STOREFRONT_READY||!shippingSelection||checkoutBusy||!cart.size)return;
+ if(!LIVE_STOREFRONT_READY||!shippingSelection||checkoutBusy||!cart.size||!policyAck.checked)return;
  const status=el("live-checkout-status"),button=el("live-checkout-button");checkoutBusy=true;button.disabled=true;status.textContent=storeLanguage.t("Preparing secure checkout…");
- try{const r=await fetch(checkoutBase+"live-cart-checkout",{method:"POST",headers:checkoutHeaders,body:JSON.stringify({items:checkoutItems(),shipping:shippingSelection,chatgpt_referral:window.storeChatGPTReferral?.()||undefined}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.error==="string"?d.error:storeLanguage.t("Checkout unavailable."));const url=new URL(d.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw Error(storeLanguage.t("Invalid payment redirect."));location.assign(url.href);}catch(e){invalidateShipping();status.textContent=(e instanceof Error?e.message:storeLanguage.t("Checkout unavailable."))+storeLanguage.t(" Calculate shipping again before retrying.");}finally{checkoutBusy=false;}
+ try{const r=await fetch(checkoutBase+"live-cart-checkout",{method:"POST",headers:checkoutHeaders,body:JSON.stringify({items:checkoutItems(),shipping:shippingSelection,policy_acknowledged:true,policy_version:CHECKOUT_POLICY_VERSION,policy_language:document.documentElement.lang==="es-MX"?"es-MX":"en",chatgpt_referral:window.storeChatGPTReferral?.()||undefined}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.error==="string"?d.error:storeLanguage.t("Checkout unavailable."));const url=new URL(d.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw Error(storeLanguage.t("Invalid payment redirect."));location.assign(url.href);}catch(e){invalidateShipping();status.textContent=(e instanceof Error?e.message:storeLanguage.t("Checkout unavailable."))+storeLanguage.t(" Calculate shipping again before retrying.");}finally{checkoutBusy=false;updatePolicyState();}
 });
 if(LIVE_STOREFRONT_READY){el("checkout-availability").textContent=storeLanguage.t("Enter your US delivery address to compare shipping services.");el("live-checkout-button").textContent=storeLanguage.t("Proceed to Secure Checkout");}
 const checkoutReturn=new URLSearchParams(location.search);
