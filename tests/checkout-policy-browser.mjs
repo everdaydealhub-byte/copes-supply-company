@@ -33,7 +33,7 @@ try{
  const closed=await fixture(820,1100,false,'es-MX'),p=closed.page;
  assert.equal(await p.locator('#checkout-policy-ack').isEnabled(),false);
  assert.equal(await p.locator('#live-checkout-button').isEnabled(),false);
- assert.equal(await p.locator('#live-address-fields').isDisabled(),true);
+ assert.equal(await p.locator('#live-address-form [name="name"]').isDisabled(),true);
  assert.match(await p.locator('#checkout-policy-notice').textContent(),/aceptación de políticas/);
  assert.equal(await p.locator('#checkout-policy-disclosure a').count(),5);
  assert.equal(submitted.length,0);console.log('PASS tablet Spanish closed checkout, disabled policy checkbox and 5 disclosure links');
