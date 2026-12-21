@@ -1,4 +1,4 @@
--- REVIEW ONLY: apply to synthetic staging after backup verification; do not run against production yet.
+-- Reference copy for local test; do not reapply if the migration is present.
 -- Category photos are a separate public presentation table, not inventory or support media.
 begin;
 create table public.storefront_category_pictures (
@@ -20,12 +20,14 @@ create policy "Published category pictures are public"
 on public.storefront_category_pictures for select to anon, authenticated using (true);
 create policy "Owner MFA inserts category pictures"
 on public.storefront_category_pictures for insert to authenticated
-with check ((select auth.uid()) = 'a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and (select auth.jwt()->>'aal') = 'aal2');
+with check ((select auth.uid()) = 'a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and ((select auth.jwt())->>'aal') = 'aal2');
 create policy "Owner MFA replaces category pictures"
 on public.storefront_category_pictures for update to authenticated
-using ((select auth.uid()) = 'a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and (select auth.jwt()->>'aal') = 'aal2')
-with check ((select auth.uid()) = 'a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and (select auth.jwt()->>'aal') = 'aal2');
+using ((select auth.uid()) = 'a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and ((select auth.jwt())->>'aal') = 'aal2')
+with check ((select auth.uid()) = 'a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and ((select auth.jwt())->>'aal') = 'aal2');
 create policy "Owner MFA removes category pictures"
 on public.storefront_category_pictures for delete to authenticated
-using ((select auth.uid()) = 'a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and (select auth.jwt()->>'aal') = 'aal2');
+using ((select auth.uid()) = 'a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4'::uuid and ((select auth.jwt())->>'aal') = 'aal2');
 commit;
+
+
