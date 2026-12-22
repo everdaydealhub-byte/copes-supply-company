@@ -13,6 +13,7 @@
   if(url.origin!==origin||url.username||url.password)return denied();
   const path=url.pathname;
   if(auth.get(path)?.includes(method))return nativeFetch(input,init);
+  if(path==='/functions/v1/staging-controlled-checkout'&&method==='POST'&&new URLSearchParams(location.search).has('controlled_checkout'))return nativeFetch(input,init);
   if(path.startsWith('/rest/v1/')){
    const name=path.slice(9);
    if(read.has(name)&&method==='GET'||owned.has(name)&&['GET','POST','PATCH','DELETE'].includes(method)||name==='rpc/storefront_cart_available'&&method==='POST')return nativeFetch(input,init);

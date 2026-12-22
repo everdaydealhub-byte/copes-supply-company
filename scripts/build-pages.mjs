@@ -90,7 +90,7 @@ const common=[
 ];
 const account=["account.html","customer-account-core.js","customer-account.css","customer-account.js"];
 const stageExclude=new Set(["admin.html","admin-bluetooth-labels.mjs","admin-catalog-order.js","admin-category-pictures.js","admin-shopping-feed.mjs","admin-store-operations.js","mobile-category-admin.mjs","owner-alerts.mjs","owner-language.js","owner-mfa.js"]);
-const stageExtra=["staging-preview.js","staging-unavailable.html","_headers","_redirects","_routes.json","staging-assets/product-1.jpg","staging-assets/product-2.jpg"];
+const stageExtra=["staging-controlled-checkout.js","staging-preview.js","staging-unavailable.html","_headers","_redirects","_routes.json","staging-assets/product-1.jpg","staging-assets/product-2.jpg"];
 const productionFiles=[...common,...account.filter(f=>fs.existsSync(path.join(root,f)))];
 const files=mode==='production'?productionFiles:[...common.filter(f=>!stageExclude.has(f)),...account,...stageExtra];
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');

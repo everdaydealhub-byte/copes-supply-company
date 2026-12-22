@@ -1,7 +1,7 @@
 
 <!DOCTYPE html>
 <html data-mobile-storefront lang="en">
-<head><meta name="robots" content="noindex,nofollow"><script src="/staging-preview.js?v=2"></script>
+<head><meta name="robots" content="noindex,nofollow"><script src="/staging-preview.js?v=3"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cope's Supply Company | Concrete Tools & Equipment Supplies</title>
@@ -980,5 +980,5 @@ showShopView();
 })();
 </script><script>
 (async()=>{try{const base="https://bclnypsfhfmsgyoapjxt.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_kvHjU96LE7FzquLXnT2qeQ_z4-B8HXA"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":storeLanguage.t("No reviews yet");}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
-</script><script src="store-navigation.js?v=1"></script><script type="module" src="store-share.mjs"></script><script src="shopping-referral.js"></script></body>
+</script><script src="store-navigation.js?v=1"></script><script type="module" src="store-share.mjs"></script><script src="shopping-referral.js"></script><script src="staging-controlled-checkout.js?v=1"></script></body>
 </html>
