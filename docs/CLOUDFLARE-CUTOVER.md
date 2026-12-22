@@ -23,3 +23,6 @@ Cloudflare Pages currently auto-deploys GitHub commits. Configure:
 - Do not drop/restore production tables or change inventory during hosting rollback. Recheck Auth and webhook security. Notify owner of remaining issues.
 
 References: https://developers.cloudflare.com/pages/configuration/build-configuration/ ; https://developers.cloudflare.com/pages/how-to/build-commands-branches/ ; https://developers.cloudflare.com/pages/configuration/custom-domains/
+
+## Configuration record
+2026-12-21 CST: Cloudflare dashboard saved the branch-aware build command and output directory `dist`; production branch remains `codex/independent-storefront`, automatic deployment enabled. New preview build verification required; live DNS and GitHub Pages untouched. The old Cloudflare deployment is preserved; builds on unapproved branches intentionally fail closed.
