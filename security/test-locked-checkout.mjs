@@ -1,0 +1,6 @@
+import assert from 'node:assert/strict';
+import {buildQuotedCustomer,buildLockedSession,sameQuoteAddress} from './locked-checkout.mjs';
+const address={name:"Fixture",line1:"1 Main",city:"Smithville",state:"TN",postal_code:"37166",country:"US"};
+const c=buildQuotedCustomer(address,"fixture-id",null);
+const f=buildLockedSession({origin:"https://staging-preview.copes-supply-company.pages.dev",orderId:"fixture-id",customer:"cus_fixture",items:[{name:"test",unit_cents:1299,quantity:2,pieces_per_pack:100}],pieces:200,rate:0,jointSubtotal:2598,savings:0,shippingCents:700,shippingService:"USPS Ground",expiry:123456789,test:true});
+const tests=[c.get("shipping[address][postal_code]")==="37166",!c.has("email"),f.get("customer")==="cus_fixture",!f.has("shipping_address_collection[allowed_countries][0]"),!f.has("customer_update[shipping]"),f.get("metadata[test_only]")==="true",f.get("line_items[0][quantity]")==="2",f.get("automatic_tax[enabled]")==="true",f.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]")==="700",sameQuoteAddress(address,{...address,line1:" 1 MAIN "}),!sameQuoteAddress(address,{...address,postal_code:"99999"})];tests.forEach(x=>assert.ok(x));console.log(tests.length+" locked checkout form assertions passed");
