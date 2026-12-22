@@ -32,11 +32,22 @@ if(event.type==="checkout.session.expired"){if(v.status!=="expired"||v.payment_s
 if(v.payment_status!=="paid"||v.status!=="complete")return out({received:true,unpaid:true});
 const tax=v.total_details?.amount_tax;
 if(!Number.isSafeInteger(tax)||tax<0||v.amount_subtotal!==o.subtotal_cents||v.total_details?.amount_shipping!==o.shipping_cents||(v.total_details?.amount_discount??0)!==0||v.amount_total!==o.subtotal_cents+o.shipping_cents+tax||v.automatic_tax?.enabled!==true||v.automatic_tax?.status!=="complete"||typeof v.payment_intent!=="string")return out({error:"Payment totals or tax mismatch"},409);
-const addr=v.collected_information?.shipping_details||v.shipping_details||null;
+// Address-locked sessions use the unique order-bound Stripe Customer's saved shipping address.
+// Legacy in-flight sessions retain their previous collected-address verification.
+let addr=v.collected_information?.shipping_details||v.shipping_details||null;
+let addressReview=false,email=v.customer_details?.email||null;
+if(v.metadata?.cope_address_locked==="true"){
+ if(typeof v.customer!=="string"||!/^cus_[A-Za-z0-9]+$/.test(v.customer))return out({error:"Order-bound Stripe customer missing"},409);
+ const cr=await fetch("https://api.stripe.com/v1/customers/"+encodeURIComponent(v.customer),{headers:{Authorization:"Bearer "+stripe},signal:AbortSignal.timeout(10000)});
+ if(!cr.ok)return out({error:"Stripe delivery address verification unavailable"},503);
+ const cust=await cr.json();
+ if(cust.id!==v.customer||cust.livemode!==true||cust.metadata?.cope_order_id!==id||cust.deleted===true)return out({error:"Order-bound Stripe customer mismatch"},409);
+ addr=cust.shipping||null;email=email||cust.email||null;addressReview=v.shipping_address_collection!==null;
+}
 const norm=(x:unknown)=>String(x??"").trim().toUpperCase().replace(/\s+/g," ");
 const quoted=o.shipping_quote?.address;
-const review=!addr?.address||!quoted||!o.shipping_service||["line1","line2","city","state","postal_code","country"].some(k=>norm(addr.address[k])!==norm(quoted[k]));
-const x=await rpc("finish_live_order",{p_id:id,p_session:v.id,p_intent:v.payment_intent,p_tax:tax,p_email:v.customer_details?.email||null,p_shipping:addr,p_review:review});
+const review=addressReview||!addr?.address||!quoted||!o.shipping_service||["line1","line2","city","state","postal_code","country"].some(k=>norm(addr.address[k])!==norm(quoted[k]));
+const x=await rpc("finish_live_order",{p_id:id,p_session:v.id,p_intent:v.payment_intent,p_tax:tax,p_email:email,p_shipping:addr,p_review:review});
 if(!x.ok)return out({error:"Paid order needs database review"},503);
 const inventory_updated=await x.json();try{await dispatchLiveMail(base,h,id);}catch{console.error("Live notification needs review");return out({error:"Notification processing requires retry"},503);}return out({received:true,inventory_updated});
 }catch{console.error("Live webhook processing failed");return out({error:"Webhook processing failed"},500);}
