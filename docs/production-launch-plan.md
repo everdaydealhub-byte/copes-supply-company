@@ -37,3 +37,7 @@ https://supabase.com/docs/guides/auth/auth-smtp
 https://resend.com/pricing
 https://docs.stripe.com/tax/testing
 https://stripe.com/tax/pricing
+
+
+## Static artifact release candidate (December 21)
+Run `node scripts/build-pages.mjs staging`, output directory `dist`, for the staging branch; stage-only assets, restrictive preview headers and redirects retained; owner admin source excluded from stage artifact. Local allowlist tests passed against synthetic fixtures and the complete staging Git tree manifest (83 listed files, none missing). `node scripts/test-build-pages.mjs` tests separation, unapproved production, wrong database, staged account config, and dirty dist. This is not yet a hosted artifact deployment; current Cloudflare configuration remains unchanged. For the separately reviewed production branch run `COPE_PRODUCTION_STATIC_APPROVED=yes node scripts/build-pages.mjs production` only with owner approval; dist is static-only. Script intentionally refuses missing account release or staging backend; no D1/Pages Functions, SQL, test data, backups, private config or docs copied. Verify artifact link/asset integrity, auth CORS, TLS and source branch before domain cutover. No DNS changes.
