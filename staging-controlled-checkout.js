@@ -14,7 +14,7 @@
  const status=document.createElement("p");status.setAttribute("role","status");status.setAttribute("aria-live","polite");
  panel.append(title,copy,mode,a,t,button,status);root.append(panel);button.disabled=true;
  let busy=false;
- const eligible=()=>{try{const list=checkoutItems();return list.length===1&&list[0].sku==="jp-100"&&list[0].quantity===1;}catch{return false;}};
+ const eligible=()=>{try{const list=window.copeStagingCheckoutItems?.()??[];return list.length===1&&list[0].sku==="jp-100"&&list[0].quantity===1;}catch{return false;}};
  const update=()=>{button.disabled=busy||!ack.checked||!consent.checked||!eligible();};
  ack.onchange=consent.onchange=update;mode.onchange=()=>{ack.checked=false;update();};
  const cart=document.getElementById("cart");if(cart)new MutationObserver(()=>{update();}).observe(cart,{childList:true,subtree:true});
@@ -26,7 +26,7 @@
  };
  button.onclick=async()=>{
   if(button.disabled||!eligible())return;busy=true;update();status.textContent="Creating isolated sandbox order…";
-  try{const d=await call({action:"checkout",mode:mode.value,items:checkoutItems(),confirm_test_only:true,policy_acknowledged:true,policy_version:"2026-12-21.prelaunch-v1",policy_language:document.documentElement.lang==="es-MX"?"es-MX":"en"});
+  try{const d=await call({action:"checkout",mode:mode.value,items:window.copeStagingCheckoutItems?.()??[],confirm_test_only:true,policy_acknowledged:true,policy_version:"2026-12-21.prelaunch-v1",policy_language:document.documentElement.lang==="es-MX"?"es-MX":"en"});
    const url=new URL(d.url);if(url.origin!=="https://checkout.stripe.com"||!url.pathname.includes("cs_test_"))throw Error("Unexpected test redirect; do not retry.");
    location.assign(url.href);
   }catch(e){status.textContent=e.message||"Sandbox checkout unavailable. Do not retry an ambiguous hold.";busy=false;ack.checked=false;update();}

@@ -666,6 +666,8 @@ function updatePolicyState(){
 policyAck.addEventListener("change",updatePolicyState);
 function invalidateShipping(){quoteGeneration++;shippingSelection=null;el("live-rate-results").replaceChildren();el("live-shipping-total").textContent=storeLanguage.t("Calculated at checkout");policyAck.checked=false;updatePolicyState();}
 function checkoutItems(){return Array.from(cart,([sku,quantity])=>({sku,quantity}));}
+// Staging-only read accessor exposes a fresh snapshot, never the mutable cart or account credentials.
+if(new URLSearchParams(location.search).has("controlled_checkout"))window.copeStagingCheckoutItems=()=>customerSaved&&customerReady?checkoutItems():[];
 function checkoutAddress(){const d=new FormData(el("live-address-form"));return {name:String(d.get("name")||"").trim(),line1:String(d.get("line1")||"").trim(),line2:String(d.get("line2")||"").trim(),city:String(d.get("city")||"").trim(),state:String(d.get("state")||"").trim(),postal_code:String(d.get("postal_code")||"").trim(),country:"US"};}
 el("live-address-fields").disabled=!LIVE_STOREFRONT_READY;
 el("live-address-form").addEventListener("input",()=>{invalidateShipping();el("live-checkout-status").textContent="";});
@@ -980,5 +982,5 @@ showShopView();
 })();
 </script><script>
 (async()=>{try{const base="https://bclnypsfhfmsgyoapjxt.supabase.co/rest/v1/product_reviews?select=rating,products!inner(sku)&status=eq.published",headers={apikey:"sb_publishable_kvHjU96LE7FzquLXnT2qeQ_z4-B8HXA"},stats=new Map();for(let offset=0;;offset+=500){const r=await fetch(base+"&order=id&limit=500&offset="+offset,{headers,cache:"no-store"});if(!r.ok)throw Error();const rows=await r.json();for(const row of rows){const sku=row.products?.sku;if(!sku)continue;const a=stats.get(sku)||[0,0];a[0]+=row.rating;a[1]++;stats.set(sku,a)}if(rows.length<500)break}function draw(){for(const el of document.querySelectorAll("[data-review-sku]")){const a=stats.get(el.dataset.reviewSku);el.textContent=a?"★ "+(a[0]/a[1]).toFixed(1)+" / 5 ("+a[1]+")":storeLanguage.t("No reviews yet");}}draw();const observer=new MutationObserver(()=>{observer.disconnect();draw();observer.observe(document.body,{childList:true,subtree:true})});observer.observe(document.body,{childList:true,subtree:true});}catch{}})();
-</script><script src="store-navigation.js?v=1"></script><script type="module" src="store-share.mjs"></script><script src="shopping-referral.js"></script><script src="staging-controlled-checkout.js?v=1"></script></body>
+</script><script src="store-navigation.js?v=1"></script><script type="module" src="store-share.mjs"></script><script src="shopping-referral.js"></script><script src="staging-controlled-checkout.js?v=2"></script></body>
 </html>
