@@ -1,6 +1,23 @@
 (() => {
     "use strict";
     const messages={
+"My Account":"Mi cuenta",
+"Checkout option":"Opción de compra",
+"Checkout as guest":"Comprar como invitado",
+"Checkout with my account":"Comprar con mi cuenta",
+"Use a saved address":"Usar una dirección guardada",
+"Enter a new address":"Introducir una dirección nueva",
+"When checkout opens, you can check out as a guest without creating an account. Signing in is optional.":"Cuando se habiliten los pedidos, puedes comprar como invitado sin crear una cuenta. Iniciar sesión es opcional.",
+"Guest checkout remains available. Choose your account to save the order in purchase history.":"Puedes comprar como invitado. Elige tu cuenta para guardar el pedido en el historial.",
+"An account is optional. Sign in from My Account if you want to save purchases.":"La cuenta es opcional. Inicia sesión en Mi cuenta si quieres guardar tus compras.",
+"Sign in again, or choose guest checkout.":"Vuelve a iniciar sesión o compra como invitado.",
+"Cart changed. Calculate shipping again.":"El carrito cambió. Vuelve a calcular el envío.",
+"Refresh saved cart":"Actualizar carrito guardado",
+"Save favorite":"Guardar favorito",
+"Remove favorite":"Quitar favorito",
+"Signed-in cart saved to your account. Some saved products may be unavailable.":"El carrito está guardado en tu cuenta. Algunos productos guardados pueden no estar disponibles.",
+"Saved cart unavailable. Refresh to try again.":"El carrito guardado no está disponible. Actualízalo para volver a intentar.",
+"Could not save your favorite. Try again.":"No se pudo guardar tu favorito. Inténtalo de nuevo.",
 "I have read and agree to the store policies above.":"He leído y acepto las políticas de la tienda anteriores.",
 "Policy acknowledgment will be available when online checkout opens.":"La aceptación de políticas estará disponible cuando se habiliten las compras en línea.",
 "Select a shipping service before accepting the policies.":"Selecciona un servicio de envío antes de aceptar las políticas.",

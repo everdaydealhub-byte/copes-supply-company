@@ -309,6 +309,7 @@ footer {
   <a href="#categories">Shop</a>
   <a id="store-nav-cart" href="#cart">Cart (<span id="cart-count">0</span>)</a>
   <button type="button" id="share-website" class="store-share-button" aria-label="Share Website"><span class="store-share-icon" aria-hidden="true">↗</span><span class="store-share-label">Share</span></button>
+  <a href="account.html">My Account</a>
   <a href="reviews.html">Customer Reviews</a>
   <a href="#support">Customer Support</a>
 <label class="site-language"><span>English / Español</span><select id="store-language" aria-label="English / Español"><option value="en" lang="en">English</option><option value="es-MX" lang="es-MX">Español</option></select></label></nav>
@@ -434,17 +435,20 @@ footer {
 <section id="bulk-quote" class="category-products" hidden><a href="#joint-protectors" class="shop-link category-back">‹ Back to joint protectors</a><h2>Request a Bulk Quote</h2><div class="cart-panel"><form id="quote-form" style="display:grid;gap:14px"><label>Customer name<input class="quote-field" name="customer_name" required maxlength="100" autocomplete="name"></label><label>Company name (optional)<input class="quote-field" name="company" maxlength="150" autocomplete="organization"></label><label>Email address<input class="quote-field" name="email" type="email" required maxlength="254" autocomplete="email"></label><label>Phone (optional)<input class="quote-field" name="phone" type="tel" maxlength="40" autocomplete="tel"></label><label>Number of joint protectors<input class="quote-field" name="quantity" type="number" min="500" max="1000000" step="1" value="500" required></label><label>Shipping ZIP code<input class="quote-field" name="zip" required pattern="[0-9]{5}(-[0-9]{4})?" maxlength="10" autocomplete="postal-code"></label><label>Additional comments (optional)<textarea class="quote-field" name="comments" rows="4" maxlength="2000"></textarea></label><div hidden aria-hidden="true"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div><p class="cart-notice">We use these details to respond to your quote request. See our <a class="shop-link" href="#privacy">privacy policy</a>. No payment is required.</p><button class="button cart-button" type="submit" id="quote-submit">Submit Quote Request</button><p id="quote-status" role="status" aria-live="polite"></p></form></div></section>
 <section id="cart" class="category-products" hidden>
 <h2>Your Shopping Cart</h2>
+<p class="cart-notice">When checkout opens, you can check out as a guest without creating an account. Signing in is optional.</p>
 <div class="cart-panel">
 <div id="cart-items"></div>
 <div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span id="live-shipping-total">Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
 <p id="bulk-savings" role="status" class="cart-notice"></p>
 <p id="cart-message" role="status" class="cart-notice"></p>
 <div id="checkout-preparation" class="checkout-section">
+<div id="checkout-account-choice" hidden><label>Checkout option<select id="checkout-mode" class="quote-field"><option value="guest">Checkout as guest</option><option value="account" disabled>Checkout with my account</option></select></label><p id="checkout-account-help" class="cart-notice"></p></div>
 <h3>1. Shipping address</h3>
 <p id="checkout-availability" class="cart-notice">Online checkout is coming soon. The shipping form is a preview only; no address or payment information is submitted while checkout is closed.</p>
 <form id="live-address-form">
 <fieldset id="live-address-fields" disabled>
 <div class="checkout-grid">
+<label id="checkout-saved-address-wrap" class="checkout-wide" hidden>Use a saved address<select id="checkout-saved-address" class="quote-field"><option value="">Enter a new address</option></select></label>
 <label class="checkout-wide">Full name<input class="quote-field" name="name" autocomplete="shipping name" required maxlength="100"></label>
 <label class="checkout-wide">Street address<input class="quote-field" name="line1" autocomplete="shipping address-line1" required maxlength="150"></label>
 <label class="checkout-wide">Apartment, suite or unit (optional)<input class="quote-field" name="line2" autocomplete="shipping address-line2" maxlength="100"></label>
@@ -465,7 +469,8 @@ footer {
 <button id="live-checkout-button" type="button" class="button cart-button" disabled>Checkout — Coming Soon</button>
 <p id="live-checkout-status" role="status" aria-live="polite" class="cart-notice"></p>
 </div>
-<p class="cart-notice">Your product cart is saved on this browser when local storage is available. Shipping addresses are not stored in the cart.</p>
+<p id="customer-cart-mode" class="cart-notice" role="status">Your product cart is saved on this browser when local storage is available. Shipping addresses are not stored in the cart.</p>
+<button type="button" id="customer-cart-refresh" class="button cart-button" hidden>Refresh saved cart</button>
 <a class="shop-link" href="#categories">Continue shopping</a>
 </div>
 </section>
@@ -601,6 +606,7 @@ footer {
 </script>
 <script type="module" src="maintenance-videos.mjs?v=stage-1"></script>
 <script src="catalog-display-order.js"></script>
+<script src="vendor/supabase-js-2.89.0.js"></script><script src="customer-account-core.js?v=3"></script>
 <script>
 (async function(){
 "use strict";
@@ -610,9 +616,11 @@ const storageKey="copes-cart-v2";
 const catalog=new Map();
 let checkingCart=false;
 let cart=new Map();
+let customerAccount=null,customerSaved=false,customerReady=false,favoriteSkus=new Set();
+const customerStart=window.copeCustomer?.open().catch(()=>({db:null,user:null}))??Promise.resolve({db:null,user:null});
 let saved={};
 try{saved=JSON.parse(localStorage.getItem(storageKey)||"{}")||{};}catch{}
-function save(){try{localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(cart)));}catch{}}
+function save(){if(customerSaved)return;try{localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(cart)));}catch{}}
 function safeImage(value){
  if(typeof value!=="string")return "";
  if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)&&value.length<=350000)return value;
@@ -634,6 +642,7 @@ async function updateCart(sku,quantity){
  try{
   const candidate=new Map(cart).set(sku,quantity);
   if(!await checkCart(candidate))return "unavailable";
+  if(customerSaved){if(!customerReady)return "error";await window.copeCustomer.setCartLine(customerAccount,sku,quantity);}
   cart=candidate;
   save();
   render();
@@ -648,7 +657,28 @@ const LIVE_STOREFRONT_READY=false;
 const checkoutBase="https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/";
 const checkoutHeaders={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"};
 const CHECKOUT_POLICY_VERSION="2026-12-21.prelaunch-v1";
-const policyAck=el("checkout-policy-ack");
+const policyAck=el("checkout-policy-ack"),checkoutMode=el("checkout-mode");
+let availableSavedAddresses=[];
+async function prepareCheckoutAccount(){
+ if(!LIVE_STOREFRONT_READY)return;
+ el("checkout-account-choice").hidden=false;
+ const signed=customerSaved&&customerReady;
+ checkoutMode.options[1].disabled=!signed;
+ el("checkout-account-help").textContent=storeLanguage.t(signed?"Guest checkout remains available. Choose your account to save the order in purchase history.":"An account is optional. Sign in from My Account if you want to save purchases.");
+ if(!signed)return;
+ try{availableSavedAddresses=await window.copeCustomer.addresses(customerAccount); const box=el("checkout-saved-address");for(const a of availableSavedAddresses){const opt=node("option",a.name+" — "+a.city+", "+a.state);opt.value=String(a.slot);box.append(opt);}el("checkout-saved-address-wrap").hidden=!availableSavedAddresses.length;}catch{}
+}
+checkoutMode.addEventListener("change",()=>{policyAck.checked=false;updatePolicyState();});
+el("checkout-saved-address").addEventListener("change",()=>{const a=availableSavedAddresses.find(x=>String(x.slot)===el("checkout-saved-address").value);if(!a||!customerReady)return;for(const k of ["name","line1","line2","city","state","postal_code"])el("live-address-form").elements.namedItem(k).value=a[k]||"";invalidateShipping();});
+async function checkoutAuth(){
+ const mode=checkoutMode.value;
+ if(mode==="guest")return {mode,headers:checkoutHeaders};
+ if(mode!=="account"||!customerReady||!customerAccount?.db)throw Error(storeLanguage.t("Sign in again, or choose guest checkout."));
+ const user=await window.copeCustomer.verify(customerAccount.db);
+ const {data:{session}={},error}=await customerAccount.db.auth.getSession();
+ if(error||!user||user.id!==customerAccount.user.id||session?.user?.id!==user.id||!session.access_token)throw Error(storeLanguage.t("Sign in again, or choose guest checkout."));
+ return {mode,headers:{...checkoutHeaders,Authorization:"Bearer "+session.access_token}};
+}
 let shippingSelection=null,quoteGeneration=0,checkoutBusy=false;
 function updatePolicyState(){
  const ready=LIVE_STOREFRONT_READY&&!!shippingSelection&&!!cart.size&&!checkoutBusy;
@@ -681,7 +711,7 @@ el("live-address-form").addEventListener("submit",async e=>{
 el("live-checkout-button").addEventListener("click",async()=>{
  if(!LIVE_STOREFRONT_READY||!shippingSelection||checkoutBusy||!cart.size||!policyAck.checked)return;
  const status=el("live-checkout-status"),button=el("live-checkout-button");checkoutBusy=true;button.disabled=true;status.textContent=storeLanguage.t("Preparing secure checkout…");
- try{const r=await fetch(checkoutBase+"live-cart-checkout",{method:"POST",headers:checkoutHeaders,body:JSON.stringify({items:checkoutItems(),shipping:shippingSelection,policy_acknowledged:true,policy_version:CHECKOUT_POLICY_VERSION,policy_language:document.documentElement.lang==="es-MX"?"es-MX":"en",chatgpt_referral:window.storeChatGPTReferral?.()||undefined}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.error==="string"?d.error:storeLanguage.t("Checkout unavailable."));const url=new URL(d.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw Error(storeLanguage.t("Invalid payment redirect."));location.assign(url.href);}catch(e){invalidateShipping();status.textContent=(e instanceof Error?e.message:storeLanguage.t("Checkout unavailable."))+storeLanguage.t(" Calculate shipping again before retrying.");}finally{checkoutBusy=false;updatePolicyState();}
+ try{const auth=await checkoutAuth();if(!shippingSelection||!policyAck.checked)throw Error(storeLanguage.t("Cart changed. Calculate shipping again."));const r=await fetch(checkoutBase+"live-cart-checkout",{method:"POST",headers:auth.headers,body:JSON.stringify({items:checkoutItems(),shipping:shippingSelection,checkout_mode:auth.mode,policy_acknowledged:true,policy_version:CHECKOUT_POLICY_VERSION,policy_language:document.documentElement.lang==="es-MX"?"es-MX":"en",chatgpt_referral:window.storeChatGPTReferral?.()||undefined}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.error==="string"?d.error:storeLanguage.t("Checkout unavailable."));const url=new URL(d.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw Error(storeLanguage.t("Invalid payment redirect."));location.assign(url.href);}catch(e){invalidateShipping();status.textContent=(e instanceof Error?e.message:storeLanguage.t("Checkout unavailable."))+storeLanguage.t(" Calculate shipping again before retrying.");}finally{checkoutBusy=false;updatePolicyState();}
 });
 if(LIVE_STOREFRONT_READY){el("checkout-availability").textContent=storeLanguage.t("Enter your US delivery address to compare shipping services.");el("live-checkout-button").textContent=storeLanguage.t("Proceed to Secure Checkout");}
 const checkoutReturn=new URLSearchParams(location.search);
@@ -714,11 +744,17 @@ function render(){invalidateShipping();
   const row=node("div",undefined,"cart-row");const label=node("strong",p.name);
   const input=node("input");input.type="number";input.min="1";input.max='100000';input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label",storeLanguage.t("Quantity of ")+p.name);
   input.onchange=async()=>{const n=Number(input.value);input.disabled=true;const result=validQty(n)?await updateCart(sku,n):"unavailable";if(result!=="ok"){input.value=q;el("cart-message").textContent=storeLanguage.t(result==="error"?"Inventory is temporarily unavailable. Please check back.":"Quantity exceeds available stock or is invalid.");}input.disabled=false;};
-  const total=node("span",money(p.price*q));const remove=node("button",storeLanguage.t("Remove"),"cart-remove");remove.type="button";remove.setAttribute("aria-label",storeLanguage.t("Remove ")+p.name);remove.onclick=()=>{if(checkingCart)return;cart.delete(sku);save();render();};row.append(label,input,total,remove);root.append(row);
+  const total=node("span",money(p.price*q));const remove=node("button",storeLanguage.t("Remove"),"cart-remove");remove.type="button";remove.setAttribute("aria-label",storeLanguage.t("Remove ")+p.name);remove.onclick=async()=>{if(checkingCart)return;checkingCart=true;remove.disabled=true;try{if(customerSaved){if(!customerReady)throw Error();await window.copeCustomer.setCartLine(customerAccount,sku,0);}cart.delete(sku);save();render();}catch{el("cart-message").textContent=storeLanguage.t("Could not save your cart. Try again.");remove.disabled=false;}finally{checkingCart=false;}};row.append(label,input,total,remove);root.append(row);
  }
  if(!units)root.append(node("p",storeLanguage.t("Your cart is empty.")));
  el("cart-count").textContent=units;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-blades").textContent=blades;const rate=bulkRate(pieces);const savings=rate?Math.max(0,jointSubtotal-pieces*rate):0;el("cart-subtotal").textContent=money(subtotal-savings);el("bulk-savings").textContent=rate?storeLanguage.t("Automatic bulk price: ")+money(rate)+storeLanguage.t(" per protector. Savings: ")+money(savings):"";
  el("cart-message").textContent=pieces>=500?storeLanguage.t("Bulk pricing applied automatically to your joint protectors. Request a custom quote for special orders."):storeLanguage.t("Shipping and tax are not included in the subtotal.");
+}
+function favoriteControl(getSku){
+ const b=node("button",storeLanguage.t("Save favorite"),"button cart-button");b.type="button";b.hidden=true;
+ const draw=()=>{b.hidden=!customerReady;b.textContent=storeLanguage.t(favoriteSkus.has(getSku())?"Remove favorite":"Save favorite");};
+ b.onclick=async()=>{if(!customerReady)return;const sku=getSku(),on=!favoriteSkus.has(sku);b.disabled=true;try{await window.copeCustomer.setFavorite(customerAccount,sku,on);if(on)favoriteSkus.add(sku);else favoriteSkus.delete(sku);draw();}catch{showCartToast(storeLanguage.t("Could not save your favorite. Try again."));}finally{b.disabled=false;}};
+ addEventListener("customer-cart-ready",draw);return {button:b,draw};
 }
 function showProduct(p){
  const card=node("article",undefined,"product");
@@ -743,7 +779,7 @@ function showProduct(p){
   if(result==="ok")showCartToast(storeLanguage.t("Added to Cart"));
   if(result==="unavailable")showCartToast(storeLanguage.t("Not enough stock for the combined cart quantity."));
   if(result==="error")showCartToast(storeLanguage.t("Inventory is temporarily unavailable. Please check back."));
- };info.append(btn);
+ };info.append(btn,favoriteControl(()=>p.sku).button);
  }
  void publishedProductVideos.then(byProduct=>{
   const videos=window.productVideos?.section(byProduct.get(p.id));if(videos)info.append(videos);
@@ -772,7 +808,8 @@ function showJointPacks(packs){
   qty.disabled=!p.inStock||busy;btn.disabled=!p.inStock||busy;select.disabled=busy;
   review.href="reviews.html?sku="+encodeURIComponent(p.sku);status.dataset.reviewSku=p.sku;status.textContent="";
  }
- select.addEventListener("change",drawPack);
+ const favorite=favoriteControl(()=>select.value);
+ select.addEventListener("change",()=>{drawPack();favorite.draw();});
  btn.onclick=async()=>{
   if(busy)return;const p=catalog.get(select.value),q=Number(qty.value);
   if(!validQty(q)){qty.reportValidity();return;}
@@ -783,7 +820,7 @@ function showJointPacks(packs){
   else if(result==="unavailable")showCartToast(storeLanguage.t("Not enough stock for the combined cart quantity."));
   else if(result==="error")showCartToast(storeLanguage.t("Inventory is temporarily unavailable. Please check back."));
  };
- info.append(price,availability,btn,review,status);
+ info.append(price,availability,btn,review,status,favorite.button);
  void publishedProductVideos.then(byProduct=>{
   const videos=new Map();
   for(const p of [shared,...packs])for(const video of byProduct.get(p.id)||[])if(!videos.has(video.id))videos.set(video.id,video);
@@ -890,6 +927,10 @@ try{
 
  if (!availability || typeof availability!=="object" || Array.isArray(availability)) throw Error("Invalid inventory");
  const storedCart=new Map();
+ customerAccount=await customerStart;
+ customerSaved=!!customerAccount?.user;
+ if(customerSaved){try{saved=Object.fromEntries(await window.copeCustomer.cart(customerAccount));favoriteSkus=await window.copeCustomer.favorites(customerAccount);customerReady=true;}catch{saved={};customerReady=false;}}
+ void prepareCheckoutAccount();
  for(const r of sortBySavedOrder(rows, order.get("products"), row => row.id)){
   const sku=String(r.sku||"").trim(),name=String(r.name||"").trim(),description=String(r.description||""),combined=[sku,name,r.category,description].join(" ").toLowerCase();
   const price=Math.round(Number(r.price)*100);
@@ -922,6 +963,20 @@ try{
   }
  }
  save();render();
+ if(customerSaved){
+   const message=el("customer-cart-mode"),refresh=el("customer-cart-refresh");refresh.hidden=false;
+   const notice=()=>{message.textContent=storeLanguage.t(customerReady?"Signed-in cart saved to your account. Some saved products may be unavailable.":"Saved cart unavailable. Refresh to try again.");};
+   notice();dispatchEvent(new Event("customer-cart-ready"));
+   refresh.onclick=async()=>{if(checkingCart)return;checkingCart=true;refresh.disabled=true;try{
+      const user=await window.copeCustomer.verify(customerAccount.db);if(user?.id!==customerAccount.user.id){location.reload();return;}
+      const remote=await window.copeCustomer.cart(customerAccount),candidate=new Map();for(const [sku,q] of remote){const p=catalog.get(sku);if(p&&!p.quote&&validQty(q)){const test=new Map(candidate).set(sku,q);if(await checkCart(test))candidate.set(sku,q);}}
+      favoriteSkus=await window.copeCustomer.favorites(customerAccount);cart=candidate;customerReady=true;render();dispatchEvent(new Event("customer-cart-ready"));
+    }catch{customerReady=false;cart=new Map();render();dispatchEvent(new Event("customer-cart-ready"));}finally{checkingCart=false;refresh.disabled=false;notice();}};
+   addEventListener("focus",()=>void refresh.onclick());
+ }else if(customerAccount?.db){
+   addEventListener("focus",async()=>{try{if(await window.copeCustomer.verify(customerAccount.db))location.reload();}catch{}});
+ }
+ addEventListener("storage",e=>{if(e.key===window.copeCustomer?.storageKey){if(!e.newValue&&customerSaved){cart=new Map();customerReady=false;render();location.reload();}else if(customerAccount?.db){window.copeCustomer.verify(customerAccount.db).then(user=>{if(user?.id!==customerAccount?.user?.id){cart=new Map();customerReady=false;render();location.reload();}}).catch(()=>{});}}});
 }catch{
  el("joint-status").textContent=storeLanguage.t("Inventory is temporarily unavailable. Please check back.");
  el("blade-status").textContent=storeLanguage.t("Inventory is temporarily unavailable. Please check back.");
