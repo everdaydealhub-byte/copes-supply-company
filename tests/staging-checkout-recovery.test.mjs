@@ -118,9 +118,13 @@ function harness(){
   method:'POST',headers:{authorization:authorized?'Bearer fixture-service':'Bearer fixture-user','Content-Type':'application/json'},
   body:JSON.stringify({action:'checkout-reconcile-linked',confirm_test_only:true,order_id:order,session_id:session})
  }));
+ const legacyCheckout=()=>provider(new Request(stage+'/functions/v1/staging-provider-probe',{
+  method:'POST',headers:{authorization:'Bearer fixture-service','Content-Type':'application/json'},
+  body:JSON.stringify({action:'checkout-create',policy_acknowledged:true,policy_version:policy,policy_language:'en',mode:'guest'})
+ }));
  const preflightRetry=(id,t)=>api(stage+'/rest/v1/rpc/staging_checkout_attempt_preflight_retry',{body:JSON.stringify({p_id:id,p_token:t})});
  const snapshot=(id,t)=>api(stage+'/rest/v1/rpc/staging_checkout_attempt_snapshot',{body:JSON.stringify({p_id:id,p_token:t,p_rate:'a'.repeat(32),p_cents:656,p_params:'fixture'})});
- return {send,reconcile,preflightRetry,snapshot,attempts,sessions,calls,
+ return {send,reconcile,legacyCheckout,preflightRetry,snapshot,attempts,sessions,calls,
   setFailBind:value=>{failBind=value;},setFailCreateAfter:value=>{failCreateAfter=value;},
   setFailProduct:value=>{failProduct=value;},setFailQuote:value=>{failQuote=value;},
   setEmptyQuote:value=>{emptyQuote=value;},setFailReserveAfter:value=>{failReserveAfter=value;},
@@ -129,6 +133,14 @@ function harness(){
   expireClaim:id=>{attempts.get(id).expired=true;},
   pauseProduct(){let release;productWait=new Promise(resolve=>{release=resolve;});return ()=>{productWait=null;release();};}};
 }
+
+test('legacy guest-test-v1 checkout is rejected without creating a Stripe session',async()=>{
+ const h=harness(),response=await h.legacyCheckout();
+ assert.equal(response.status,410);
+ assert.match((await response.json()).error,/guest-test-v1 checkout is disabled/);
+ assert.deepEqual(h.calls,{reserve:0,quote:0,create:0,bind:0});
+ assert.equal(h.sessions.size,0);
+});
 
 test('retry resumes the same open session; a paid attempt permits a new order',async()=>{
  const h=harness();
