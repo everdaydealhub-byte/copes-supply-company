@@ -8,6 +8,7 @@ const productionProjectRef='qpaygnrzcwtrcbumfhvi';
 const stagingProjectRef='bclnypsfhfmsgyoapjxt';
 const productionSupabaseUrl=`https://${productionProjectRef}.supabase.co`;
 const stagingSupabaseUrl=`https://${stagingProjectRef}.supabase.co`;
+const stagingKeyPlaceholder='__COPE_STAGING_SUPABASE_ANON_KEY__';
 if(mode==='production'&&process.env.COPE_PRODUCTION_STATIC_APPROVED!=='yes')throw Error('Production artifact requires explicit release approval');
 const common=[
   "ChatGPT Image 5 Nov 2026, 19_20_53.png",
@@ -100,20 +101,24 @@ const productionFiles=[...common,...account.filter(f=>fs.existsSync(path.join(ro
 const files=productionLike?productionFiles:[...common.filter(f=>!stageExclude.has(f)),...account,...stageExtra];
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const index=read('index.html');
-const textFiles=[...new Set(files)].filter(f=>/\.(?:html|js|mjs)$/.test(f));
+const textFiles=[...new Set(files)].filter(f=>/\.(?:html|js|mjs|json|css|svg|txt)$/i.test(f)||['_headers','_redirects'].includes(f));
 let stagingConfig;
 if(mode==='staging'){
  if(process.env.COPE_STAGING_SUPABASE_PROJECT_REF!==stagingProjectRef)throw Error('Staging Supabase project reference is missing or incorrect');
  const stagingKey=process.env.COPE_STAGING_SUPABASE_ANON_KEY?.trim()||'';
  if(stagingKey.length<20||stagingKey.length>4096||!/^[A-Za-z0-9._-]+$/.test(stagingKey))throw Error('Staging Supabase anon key is missing or invalid');
  if(!index.includes(productionSupabaseUrl)||!index.includes('const LIVE_STOREFRONT_READY=false;'))throw Error('Staging source must use the reviewed production config and keep checkout disabled');
- const sourceWithSupabaseUrl=textFiles.map(read).filter(source=>source.includes(productionSupabaseUrl));
- const productionKeys=new Set(sourceWithSupabaseUrl.flatMap(source=>
+ const sourceWithProductionUrl=textFiles.map(read).filter(source=>source.includes(productionSupabaseUrl));
+ const productionKeys=new Set(sourceWithProductionUrl.flatMap(source=>
   [...source.matchAll(/(?:sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/g)].map(match=>match[0])));
  if(productionKeys.size!==1)throw Error('Could not identify the existing Supabase public key for staging replacement');
  const [productionKey]=productionKeys;
+ const sourceKeys=new Set(textFiles.map(read)
+  .filter(source=>source.includes(productionSupabaseUrl)||source.includes(stagingSupabaseUrl))
+  .flatMap(source=>[...source.matchAll(/(?:sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/g)].map(match=>match[0])));
+ if(!sourceKeys.has(productionKey))throw Error('Could not identify the Supabase public key for staging replacement');
  if(stagingKey===productionKey)throw Error('Staging Supabase key must differ from the production key');
- stagingConfig={key:stagingKey,productionKey};
+ stagingConfig={key:stagingKey,productionKey,sourceKeys:[...sourceKeys]};
 }
 if(productionLike&&(!index.includes(productionProjectRef)||index.includes(stagingProjectRef)||index.includes('staging-preview.invalid')))throw Error('Wrong production database');
 if(productionLike){
@@ -131,13 +136,25 @@ for(const f of new Set(files)){const dest=path.join(target,f);fs.mkdirSync(path.
 if(mode==='staging'){
  for(const f of textFiles){
   const dest=path.join(target,f);
-  const content=read(f).replaceAll(productionSupabaseUrl,stagingSupabaseUrl).replaceAll(stagingConfig.productionKey,stagingConfig.key);
+  let content=read(f).replaceAll(productionSupabaseUrl,stagingSupabaseUrl);
+  for(const sourceKey of stagingConfig.sourceKeys)content=content.replaceAll(sourceKey,stagingConfig.key);
+  content=content.replaceAll(stagingKeyPlaceholder,stagingConfig.key);
+  if(f==='index.html'){
+   if(content.includes('staging-preview.js')||content.includes('staging-controlled-checkout.js'))throw Error('Staging scripts must not be loaded by the source storefront');
+   const head=content.match(/<head\b[^>]*>/i);
+   const cartItems='function checkoutItems(){return Array.from(cart,([sku,quantity])=>({sku,quantity}));}';
+   const body=content.match(/<\/body>/i);
+   if(!head||!body||content.split(cartItems).length!==2)throw Error('Staging storefront integration points are missing or ambiguous');
+   content=content.replace(head[0],`${head[0]}<meta name="robots" content="noindex,nofollow"><script src="/staging-preview.js?v=3"></script>`);
+   content=content.replace(cartItems,`${cartItems}\nif(new URLSearchParams(location.search).has("controlled_checkout"))window.copeStagingCheckoutItems=()=>customerSaved&&customerReady?checkoutItems():[];`);
+   content=content.replace(/<\/body>/i,'<script src="staging-controlled-checkout.js?v=2"></script></body>');
+  }
   fs.writeFileSync(dest,content);
  }
  const stagingHost=`${stagingProjectRef}.supabase.co`;
  for(const f of new Set(files)){
   const content=fs.readFileSync(path.join(target,f));
-  if(content.includes(Buffer.from(productionProjectRef))||content.includes(Buffer.from(productionSupabaseUrl))||content.includes(Buffer.from(stagingConfig.productionKey)))throw Error('Production Supabase reference or public key remains in staging artifact');
+  if(content.includes(Buffer.from(productionProjectRef))||content.includes(Buffer.from(productionSupabaseUrl))||content.includes(Buffer.from(stagingConfig.productionKey))||content.includes(Buffer.from(stagingKeyPlaceholder)))throw Error('Production Supabase reference or public key remains in staging artifact');
   if(textFiles.includes(f)&&[...content.toString('utf8').matchAll(/https:\/\/([a-z0-9-]+\.supabase\.co)/gi)].some(match=>match[1]!==stagingHost))throw Error('Unexpected Supabase project in staging artifact');
  }
 }
