@@ -118,11 +118,11 @@ begin
  return found;
 end $$;
 
-create function public.staging_checkout_attempt_snapshot(p_id uuid,p_rate text,p_cents integer,p_params text)
+create function public.staging_checkout_attempt_snapshot(p_id uuid,p_token uuid,p_rate text,p_cents integer,p_params text)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
  update store_internal.staging_checkout_attempts set shipping_rate_id=p_rate,shipping_cents=p_cents,checkout_params=p_params
-  where id=p_id and state='creating' and checkout_params is null;
+  where id=p_id and state='creating' and preflight_token=p_token and checkout_params is null;
  return found;
 end $$;
 
@@ -172,14 +172,14 @@ end $$;
 revoke all on function public.staging_checkout_attempt_begin(uuid,uuid,text,text,text),
  public.staging_checkout_attempt_reserve(uuid,uuid,uuid,integer,text,boolean,text),
  public.staging_checkout_attempt_preflight_retry(uuid,uuid),
- public.staging_checkout_attempt_snapshot(uuid,text,integer,text),
+ public.staging_checkout_attempt_snapshot(uuid,uuid,text,integer,text),
  public.staging_checkout_attempt_bind(uuid,text),
  public.staging_checkout_attempt_lookup(uuid),
  public.staging_checkout_attempt_terminal(uuid,text) from public,anon,authenticated;
 grant execute on function public.staging_checkout_attempt_begin(uuid,uuid,text,text,text),
  public.staging_checkout_attempt_reserve(uuid,uuid,uuid,integer,text,boolean,text),
  public.staging_checkout_attempt_preflight_retry(uuid,uuid),
- public.staging_checkout_attempt_snapshot(uuid,text,integer,text),
+ public.staging_checkout_attempt_snapshot(uuid,uuid,text,integer,text),
  public.staging_checkout_attempt_bind(uuid,text),
  public.staging_checkout_attempt_lookup(uuid),
  public.staging_checkout_attempt_terminal(uuid,text) to service_role;

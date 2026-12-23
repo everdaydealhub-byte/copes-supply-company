@@ -135,7 +135,7 @@ async function reservationRecoveryRaces() {
   sql('checkout_test', `update store_internal.staging_checkout_attempts set claim_started_at=clock_timestamp()-interval '3 minutes' where id='${id}';`);
   return result.preflight_token;
  };
- let holder, waiter, extra;
+ let holder, waiter, extra, staleSnapshot;
  try {
   const token = claim(reserveId,reserveActor);
   holder = session('checkout_fixture_reservation_holder');
@@ -166,6 +166,7 @@ async function reservationRecoveryRaces() {
   holder = session('checkout_fixture_recovery_holder');
   waiter = session('checkout_fixture_reservation_waiter');
   extra = session('checkout_fixture_second_recovery');
+  staleSnapshot = session('checkout_fixture_snapshot_waiter');
   holder.child.stdin.write(`begin;\nselect ${begin(recoverId,recoverActor)};\n\\echo RECOVER_HELD\n`);
   await until(() => holder.stdout.includes('RECOVER_HELD') || holder.child.exitCode !== null, 'recovery lock');
   if (!holder.stdout.includes('RECOVER_HELD')) throw new Error(`Recovery failed: ${holder.stderr}`);
@@ -175,6 +176,9 @@ async function reservationRecoveryRaces() {
   extra.child.stdin.write(`select ${begin(recoverId,recoverActor)};\n\\echo SECOND_RECOVERY_DONE\n`);
   await until(() => lockWaiter('checkout_fixture_second_recovery') || extra.child.exitCode !== null, 'second recovery to wait');
   if (extra.child.exitCode !== null) throw new Error(`Second recovery failed: ${extra.stderr}`);
+  staleSnapshot.child.stdin.write(`select public.staging_checkout_attempt_snapshot('${recoverId}','${token}',repeat('a',32),656,'stale');\n\\echo SNAPSHOT_DONE\n`);
+  await until(() => lockWaiter('checkout_fixture_snapshot_waiter') || staleSnapshot.child.exitCode !== null, 'stale snapshot to wait');
+  if (staleSnapshot.child.exitCode !== null) throw new Error(`Stale snapshot failed: ${staleSnapshot.stderr}`);
   holder.child.stdin.end('commit;\n');
   await until(() => waiter.child.exitCode !== null, 'stale reservation to fail');
   if (waiter.child.exitCode === 0 || !waiter.stderr.includes('Checkout claim requires reconciliation')) throw new Error('Stale reservation was not rejected');
@@ -182,12 +186,15 @@ async function reservationRecoveryRaces() {
   if (!extra.stdout.includes('SECOND_RECOVERY_DONE')) throw new Error(`Second recovery failed: ${extra.stderr}`);
   const second = JSON.parse(extra.stdout.split('\n').find(line => line.startsWith('{')));
   if (second.created !== false) throw new Error('Concurrent recovery acquired a second claim');
+  await until(() => staleSnapshot.stdout.includes('SNAPSHOT_DONE') || staleSnapshot.child.exitCode !== null, 'stale snapshot to finish');
+  if (!/^f$/m.test(staleSnapshot.stdout)) throw new Error(`Stale snapshot was not rejected: ${staleSnapshot.stdout} ${staleSnapshot.stderr}`);
   const untouched = sql('checkout_test', `select not exists(select 1 from store_internal.staging_orders where id='${recoverId}')
-   and not exists(select 1 from store_internal.staging_test_holds where order_id='${recoverId}');`).stdout.trim();
-  if (untouched !== 't') throw new Error('Stale reservation created an order or hold');
-  console.log('PASS recovery lock fences stale reservation and concurrent recovery');
+   and not exists(select 1 from store_internal.staging_test_holds where order_id='${recoverId}')
+   and (select checkout_params is null from store_internal.staging_checkout_attempts where id='${recoverId}');`).stdout.trim();
+  if (untouched !== 't') throw new Error('Stale worker created an order, hold, or snapshot');
+  console.log('PASS recovery lock fences stale reservation and snapshot, and concurrent recovery');
  } finally {
-  for (const s of [holder,waiter,extra]) if (s) { s.child.stdin.destroy(); s.child.kill(); }
+  for (const s of [holder,waiter,extra,staleSnapshot]) if (s) { s.child.stdin.destroy(); s.child.kill(); }
  }
 }
 

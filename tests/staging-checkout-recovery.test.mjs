@@ -67,7 +67,9 @@ function harness(){
    }
    if(name==='staging_auto_mail_enable')return ok(true);
    if(name==='staging_checkout_attempt_snapshot'){
-    const a=attempts.get(d.p_id);a.params=d.p_params;a.rate=d.p_rate;a.shipping=d.p_cents;return ok(true);
+    const a=attempts.get(d.p_id);
+    if(!a||a.state!=='creating'||!d.p_token||a.preflightToken!==d.p_token||a.params)return ok(false);
+    a.params=d.p_params;a.rate=d.p_rate;a.shipping=d.p_cents;return ok(true);
    }
    if(name==='staging_checkout_attempt_bind'){
     calls.bind++;if(failBind)return new Response('',{status:500});
@@ -117,7 +119,8 @@ function harness(){
   body:JSON.stringify({action:'checkout-reconcile-linked',confirm_test_only:true,order_id:order,session_id:session})
  }));
  const preflightRetry=(id,t)=>api(stage+'/rest/v1/rpc/staging_checkout_attempt_preflight_retry',{body:JSON.stringify({p_id:id,p_token:t})});
- return {send,reconcile,preflightRetry,attempts,sessions,calls,
+ const snapshot=(id,t)=>api(stage+'/rest/v1/rpc/staging_checkout_attempt_snapshot',{body:JSON.stringify({p_id:id,p_token:t,p_rate:'a'.repeat(32),p_cents:656,p_params:'fixture'})});
+ return {send,reconcile,preflightRetry,snapshot,attempts,sessions,calls,
   setFailBind:value=>{failBind=value;},setFailCreateAfter:value=>{failCreateAfter=value;},
   setFailProduct:value=>{failProduct=value;},setFailQuote:value=>{failQuote=value;},
   setEmptyQuote:value=>{emptyQuote=value;},setFailReserveAfter:value=>{failReserveAfter=value;},
@@ -211,6 +214,8 @@ test('a stale worker cannot reserve after crash recovery rotates its claim',asyn
  const recovered=h.send(ids[0]);
  await new Promise(resolve=>setImmediate(resolve));
  assert.notEqual(h.attempts.get(ids[0]).preflightToken,oldToken);
+ assert.equal(await (await h.snapshot(ids[0],oldToken)).json(),false);
+ assert.equal(h.attempts.get(ids[0]).params,undefined);
  assert.equal((await h.send(ids[1])).status,409);
  release();
  assert.equal((await first).status,409);

@@ -187,7 +187,7 @@ Deno.serve(async req=>{
      body.set("metadata[staging_auto_mail]","true");
      body.set("metadata[staging_paid_rate_id]",rate.rate_id);
     }
-    if(await rpc("staging_checkout_attempt_snapshot",{p_id:order,p_rate:rate.rate_id,p_cents:rate.cents,p_params:body.toString()})!==true)fail();
+    if(await rpc("staging_checkout_attempt_snapshot",{p_id:order,p_token:attempt.preflight_token,p_rate:rate.rate_id,p_cents:rate.cents,p_params:body.toString()})!==true)fail();
     const session=await stripe("checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"staging-linked-v2-"+order},body});
     if(!matchesLinkedSession(session,body,order)||session.status!=="open"||session.payment_status!=="unpaid"||!validLinkedUrl(session)||session.amount_subtotal!==p.cents||session.amount_total!==reserved.total_cents)fail();
     if(await rpc("staging_checkout_attempt_bind",{p_id:order,p_session:session.id})!==true)fail();

@@ -30,18 +30,18 @@ reservation and bind stubs and does not prove real inventory behavior.
 
 ## Proposed SQL migration
 
-The complete, exact proposed SQL is
+The current proposed SQL is
 [`security/staging-checkout-attempts.REVIEW.sql`](../security/staging-checkout-attempts.REVIEW.sql)
-at commit `f11e437dfd03a79f684490a68a31f03b5608c55b`, Git blob
-`332857fd086b2699423e46c93cdd14186e989b16`. View that immutable version locally,
-without executing it, using:
+in the current checkout. The previous reviewed baseline at commit
+`f11e437dfd03a79f684490a68a31f03b5608c55b` predates snapshot token fencing;
+it can be viewed locally, without executing it, using:
 
 ```sh
 git show f11e437dfd03a79f684490a68a31f03b5608c55b:security/staging-checkout-attempts.REVIEW.sql
 ```
 
 The transaction creates the attempt table, active-attempt uniqueness and
-service-only RPCs. It fences reservation using the claim token and row lock;
+service-only RPCs. It fences reservation and snapshot writes using the claim token;
 `retryable` or older-than-two-minute `creating` claims can be reclaimed only
 when no order, hold, checkout snapshot, or session is recorded. Snapshots must
 be saved before a Stripe request. Ambiguous later states stay blocked. The

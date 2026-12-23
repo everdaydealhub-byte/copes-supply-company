@@ -22,7 +22,7 @@ begin
   'public.staging_checkout_attempt_begin(uuid,uuid,text,text,text)'::regprocedure,
   'public.staging_checkout_attempt_reserve(uuid,uuid,uuid,integer,text,boolean,text)'::regprocedure,
   'public.staging_checkout_attempt_preflight_retry(uuid,uuid)'::regprocedure,
-  'public.staging_checkout_attempt_snapshot(uuid,text,integer,text)'::regprocedure,
+  'public.staging_checkout_attempt_snapshot(uuid,uuid,text,integer,text)'::regprocedure,
   'public.staging_checkout_attempt_bind(uuid,text)'::regprocedure,
   'public.staging_checkout_attempt_lookup(uuid)'::regprocedure,
   'public.staging_checkout_attempt_terminal(uuid,text)'::regprocedure
@@ -55,9 +55,11 @@ begin
  new_token:=(b->>'preflight_token')::uuid;
  if (b->>'created')::boolean is not true or new_token=token then raise exception 'Retry token was not renewed'; end if;
  if public.staging_checkout_attempt_preflight_retry(id1,token) then raise exception 'Stale token reset active claim'; end if;
- if not public.staging_checkout_attempt_snapshot(id1,repeat('a',32),656,'fixture-parameters') then raise exception 'Snapshot failed'; end if;
+ if public.staging_checkout_attempt_snapshot(id1,token,repeat('b',32),999,'stale') then raise exception 'Stale token saved snapshot'; end if;
+ if public.staging_checkout_attempt_snapshot(id1,null,repeat('b',32),999,'null-token') then raise exception 'Null token saved snapshot'; end if;
+ if not public.staging_checkout_attempt_snapshot(id1,new_token,repeat('a',32),656,'fixture-parameters') then raise exception 'Snapshot failed'; end if;
  if public.staging_checkout_attempt_preflight_retry(id1,new_token) then raise exception 'Snapshot attempt was reset'; end if;
- if public.staging_checkout_attempt_snapshot(id1,repeat('b',32),999,'replacement') then raise exception 'Snapshot changed'; end if;
+ if public.staging_checkout_attempt_snapshot(id1,new_token,repeat('b',32),999,'replacement') then raise exception 'Snapshot changed'; end if;
  if not exists(select 1 from store_internal.staging_checkout_attempts
    where id=id1 and shipping_rate_id=repeat('a',32) and shipping_cents=656 and checkout_params='fixture-parameters') then
   raise exception 'Original checkout parameters not preserved';
@@ -83,7 +85,7 @@ begin
   if sqlerrm<>'Checkout claim requires reconciliation' then raise; end if;
  end;
  perform public.staging_checkout_attempt_reserve(id2,token,actor1,700,'fixture-policy',true,'en');
- if not public.staging_checkout_attempt_snapshot(id2,repeat('b',32),700,'fixture-account') then raise exception 'Account snapshot failed'; end if;
+ if not public.staging_checkout_attempt_snapshot(id2,token,repeat('b',32),700,'fixture-account') then raise exception 'Account snapshot failed'; end if;
  begin
   perform public.staging_checkout_attempt_bind(id2,'cs_test_fixture_1');
   raise exception 'Duplicate session accepted';
@@ -96,7 +98,7 @@ begin
  if not public.staging_checkout_attempt_terminal(id2,'cs_test_fixture_2') then raise exception 'Expired order not terminal'; end if;
  a:=public.staging_checkout_attempt_begin(id3,actor1,'guest','fixture-policy','en');
  if a->>'id'<>id3::text or (a->>'created')::boolean is not true then raise exception 'New attempt after expiry failed'; end if;
- if not public.staging_checkout_attempt_snapshot(id3,repeat('c',32),800,'fixture-refund') then raise exception 'Refund snapshot failed'; end if;
+ if not public.staging_checkout_attempt_snapshot(id3,(a->>'preflight_token')::uuid,repeat('c',32),800,'fixture-refund') then raise exception 'Refund snapshot failed'; end if;
  insert into store_internal.staging_orders values(id3,'pending',null);
  insert into store_internal.staging_test_holds values(id3,'reserved',null);
  if not public.staging_checkout_attempt_bind(id3,'cs_test_fixture_3') then raise exception 'Refund bind failed'; end if;
@@ -155,6 +157,12 @@ begin
  b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
  new_token:=(b->>'preflight_token')::uuid;
  if (b->>'created')::boolean is not true or new_token is null or new_token=token then raise exception 'Stale claim not fenced'; end if;
+ if public.staging_checkout_attempt_snapshot((a->>'id')::uuid,token,repeat('b',32),999,'stale') then
+  raise exception 'Expired claim saved snapshot';
+ end if;
+ if (select checkout_params from store_internal.staging_checkout_attempts where id=(a->>'id')::uuid) is not null then
+  raise exception 'Expired claim modified snapshot';
+ end if;
  begin
   perform public.staging_checkout_attempt_reserve((a->>'id')::uuid,token,null,656,'fixture-policy',true,'en');
   raise exception 'Stale claim reserved';
