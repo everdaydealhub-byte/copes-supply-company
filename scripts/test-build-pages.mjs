@@ -54,7 +54,7 @@ try{
  assert.ok(stagedIndex.includes('<meta name="robots" content="noindex,nofollow">'),'staging storefront is noindex');
  assert.ok(stagedIndex.includes('/staging-preview.js?v=3'),'staging request guard is loaded');
  assert.ok(stagedIndex.includes('window.copeStagingCheckoutItems'),'invited checkout receives a read-only cart snapshot');
- assert.ok(stagedIndex.includes('staging-controlled-checkout.js?v=2'),'controlled checkout asset is loaded');
+ assert.ok(stagedIndex.includes('staging-controlled-checkout.js?v=3'),'controlled checkout asset is loaded');
  assert.equal(fs.readFileSync(path.join(s,'dist','customer-account.js'),'utf8'),'existing registration gate fixture');
  assert.ok(stagedIndex.includes('LIVE_STOREFRONT_READY=false'));
  const disabled=fixture();roots.push(disabled);

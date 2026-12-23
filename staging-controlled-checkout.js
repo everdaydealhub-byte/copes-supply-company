@@ -21,12 +21,32 @@
  const call=async(body)=>{
   const a=await window.copeCustomer.open();if(!a.user)throw Error("Sign in with the invited test account first.");
   const {data:{session}}=await a.db.auth.getSession();if(!session?.access_token)throw Error("Sign in again.");
+  let attemptKey;
+  if(body.action==="checkout"){
+   attemptKey="cope-staging-attempt:"+a.user.id+":"+body.mode;
+   let id;
+   try{
+    id=localStorage.getItem(attemptKey);
+    if(!id){id=crypto.randomUUID();localStorage.setItem(attemptKey,id);}
+    if(localStorage.getItem(attemptKey)!==id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))throw Error();
+   }catch{throw Error("Test checkout requires persistent browser storage. Do not retry an ambiguous attempt.");}
+   body={...body,attempt_id:id};
+  }
   const r=await fetch("https://bclnypsfhfmsgyoapjxt.supabase.co/functions/v1/staging-controlled-checkout",{method:"POST",headers:{apikey:"__COPE_STAGING_SUPABASE_ANON_KEY__",Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store"});
-  const d=await r.json();if(!r.ok||d.test_only!==true)throw Error(d.error||"Controlled sandbox checkout unavailable.");return d;
+  const d=await r.json();if(!r.ok||d.test_only!==true)throw Error(d.error||"Controlled sandbox checkout unavailable.");
+  if(attemptKey){
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.attempt_id||""))throw Error("Checkout requires reconciliation.");
+   try{if(d.state==="terminal")localStorage.removeItem(attemptKey);else localStorage.setItem(attemptKey,d.attempt_id);}
+   catch{throw Error("Cannot save the checkout attempt. Do not retry an ambiguous attempt.");}
+  }
+  return d;
  };
  button.onclick=async()=>{
   if(button.disabled||!eligible())return;busy=true;update();status.textContent="Creating isolated sandbox order…";
   try{const d=await call({action:"checkout",mode:mode.value,items:window.copeStagingCheckoutItems?.()??[],confirm_test_only:true,policy_acknowledged:true,policy_version:"2026-12-21.prelaunch-v1",policy_language:document.documentElement.lang==="es-MX"?"es-MX":"en"});
+   if(d.state==="terminal"){status.textContent="The previous test order is complete. Confirm the policies to start a new test order.";busy=false;ack.checked=false;update();return;}
+   if(d.state==="retryable"){status.textContent="Product or shipping quote unavailable. Confirm the policies and retry this test attempt.";busy=false;ack.checked=false;update();return;}
+   if(d.state!=="ready")throw Error("Checkout requires reconciliation.");
    const url=new URL(d.url);if(url.origin!=="https://checkout.stripe.com"||!url.pathname.includes("cs_test_"))throw Error("Unexpected test redirect; do not retry.");
    location.assign(url.href);
   }catch(e){status.textContent=e.message||"Sandbox checkout unavailable. Do not retry an ambiguous hold.";busy=false;ack.checked=false;update();}

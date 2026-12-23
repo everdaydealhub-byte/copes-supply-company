@@ -147,7 +147,7 @@ if(mode==='staging'){
    if(!head||!body||content.split(cartItems).length!==2)throw Error('Staging storefront integration points are missing or ambiguous');
    content=content.replace(head[0],`${head[0]}<meta name="robots" content="noindex,nofollow"><script src="/staging-preview.js?v=3"></script>`);
    content=content.replace(cartItems,`${cartItems}\nif(new URLSearchParams(location.search).has("controlled_checkout"))window.copeStagingCheckoutItems=()=>customerSaved&&customerReady?checkoutItems():[];`);
-   content=content.replace(/<\/body>/i,'<script src="staging-controlled-checkout.js?v=2"></script></body>');
+   content=content.replace(/<\/body>/i,'<script src="staging-controlled-checkout.js?v=3"></script></body>');
   }
   fs.writeFileSync(dest,content);
  }
