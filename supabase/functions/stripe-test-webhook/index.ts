@@ -34,18 +34,34 @@ let valid=false;
 for(const [name,value] of parts){if(name!=="v1"||!(/^[a-f0-9]{64}$/i.test(value||"")))continue;const bytes=Uint8Array.from(value.match(/../g)!,x=>parseInt(x,16));if(await crypto.subtle.verify("HMAC",k,bytes,enc.encode(t+"."+raw)))valid=true;}
 if(!valid)return out({error:"Invalid signature"},400);
 const event=JSON.parse(raw);
-if(event.livemode!==false||!["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type))return out({received:true,ignored:true});
+if(event.livemode!==false||!["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type))return out({received:true,ignored:true});
 const session=event.data?.object;const id=session?.metadata?.sandbox_order_id;
-if(session?.livemode!==false||session?.metadata?.test_only!=="true"||typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||session.payment_status!=="paid"||session.status!=="complete")return out({received:true,ignored:true});
+if(session?.livemode!==false||session?.metadata?.test_only!=="true"||typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||typeof session.id!=="string"||!session.id.startsWith("cs_test_"))return out({received:true,ignored:true});
 const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,base=Deno.env.get("SUPABASE_URL")!;
+const stripe=(Deno.env.get("STRIPE_TEST_SECRET_KEY")||"").trim();
+if(!/^(sk|rk)_test_/.test(stripe))return out({error:"Test-mode Stripe verification is unavailable"},503);
 const h={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"};
 const url=base+"/rest/v1/sandbox_orders?id=eq."+id;
 const r=await fetch(url+"&select=id,stripe_session_id,subtotal_cents,shipping_cents,shipping_quote,tax_cents,automatic_tax_enabled,protector_count,status",{headers:h});if(!r.ok)return out({error:"Order lookup failed"},503);
-const o=(await r.json())[0];if(!o||o.stripe_session_id!==session.id||!validAmounts(session,o)||session.currency!=="usd")return out({error:"Order mismatch"},409);
-if(o.status==="paid")return out({received:true,duplicate:true});
-const patch=await fetch(url+"&status=eq.pending&select=id",{method:"PATCH",headers:{...h,Prefer:"return=representation"},body:JSON.stringify({status:"paid",tax_cents:session.total_details?.amount_tax??0,paid_at:new Date().toISOString(),customer_email:session.customer_details?.email||null,shipping_details:session.collected_information?.shipping_details||session.shipping_details||null})});
-if(!patch.ok)return out({error:"Order update failed"},503);
-const updated=await patch.json();if(updated.length){await confirmSandbox(base,h,id);await notifyOwner("TEST ONLY - Paid order","Sandbox payment: $"+(session.amount_total/100).toFixed(2)+". "+o.protector_count+" protectors. No real stock deducted.","sandbox-paid-"+id);}
-return out({received:true});
+const o=(await r.json())[0];if(!o||o.stripe_session_id!==session.id)return out({error:"Order mismatch"},409);
+const verified=await fetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(session.id),{headers:{Authorization:"Bearer "+stripe},signal:AbortSignal.timeout(10000)});
+if(!verified.ok)return out({error:"Stripe test session verification unavailable"},503);
+const canonical=await verified.json();
+if(canonical.id!==session.id||canonical.livemode!==false||canonical.metadata?.sandbox_order_id!==id||canonical.metadata?.test_only!=="true"||canonical.currency!=="usd")return out({error:"Verified test session mismatch"},409);
+const expired=event.type==="checkout.session.expired"&&canonical.status==="expired"&&canonical.payment_status!=="paid";
+const failed=event.type==="checkout.session.async_payment_failed"&&canonical.status==="complete"&&canonical.payment_status!=="paid";
+if(expired||failed){
+ const released=await fetch(base+"/rest/v1/rpc/release_sandbox_inventory",{method:"POST",headers:h,body:JSON.stringify({p_order:id,p_session:canonical.id,p_reason:expired?"session_expired":"payment_failed"})});
+ if(!released.ok)return out({error:"Sandbox inventory release requires review"},503);
+ return out({received:true,inventory_released:await released.json()});
+}
+if(canonical.status!=="complete"||canonical.payment_status!=="paid")return out({received:true,pending:true});
+if(!validAmounts(canonical,o))return out({error:"Payment totals or tax mismatch"},409);
+const finished=await fetch(base+"/rest/v1/rpc/finish_sandbox_order",{method:"POST",headers:h,body:JSON.stringify({p_order:id,p_session:canonical.id,p_paid_at:new Date().toISOString(),p_tax:canonical.total_details?.amount_tax??0,p_email:canonical.customer_details?.email||null,p_shipping:canonical.collected_information?.shipping_details||canonical.shipping_details||null})});
+if(!finished.ok)return out({error:"Sandbox payment finalization requires review"},503);
+const finalized=await finished.json();
+const updated=finalized===true?[{id}]:[];
+if(updated.length){await confirmSandbox(base,h,id);await notifyOwner("TEST ONLY - Paid order","Sandbox payment: $"+(canonical.amount_total/100).toFixed(2)+". "+o.protector_count+" protectors. No real stock deducted.","sandbox-paid-"+id);}
+return out({received:true,duplicate:finalized===false});
 }catch{console.error("Sandbox webhook processing failed");return out({error:"Webhook processing failed"},500);}
 });
