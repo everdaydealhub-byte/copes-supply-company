@@ -1,0 +1,130 @@
+# Staging checkout recovery: review-only handoff
+
+**Status: NO-GO for deployment.** This document authorizes no remote operations.
+Keep public checkout and registration disabled. Do not apply the SQL to production.
+
+## Local changes
+
+Branch: `work/pr8-test-coverage-2026-12-23`.
+
+Recovery commit: `f11e437dfd03a79f684490a68a31f03b5608c55b`
+(`Fix staging checkout claim recovery artifact guards`), parent
+`6330ef7bbe82963f69ea89fabef1f68ab7f21926`. Its six files are:
+
+1. `security/staging-checkout-attempts.REVIEW.sql` - claim lease, artifact guards,
+   token-fenced reservation and RPC permissions.
+2. `supabase/functions/staging-provider-probe/index.js` - reserves through the
+   fenced RPC before saving a snapshot and requesting a Stripe test session.
+3. `tests/staging-checkout-postgres-fixture.sql` - synthetic database fixture.
+4. `tests/staging-checkout-postgres.test.mjs` - isolated PostgreSQL test runner.
+5. `tests/staging-checkout-postgres.test.sql` - migration and claim tests.
+6. `tests/staging-checkout-recovery.test.mjs` - mocked checkout recovery tests.
+
+The parent commit also contains the controlled-checkout frontend and controller,
+staging asset version change, and the original attempt migration and tests. The
+six-file commit is not a standalone deployment.
+
+Reported local results: 19 mocked recovery tests, PostgreSQL 17.12 synthetic
+tests, and staging build tests passed. The PostgreSQL fixture uses synthetic
+reservation and bind stubs and does not prove real inventory behavior.
+
+## Proposed SQL migration
+
+The current proposed SQL is
+[`security/staging-checkout-attempts.REVIEW.sql`](../security/staging-checkout-attempts.REVIEW.sql)
+in the current checkout. The previous reviewed baseline at commit
+`f11e437dfd03a79f684490a68a31f03b5608c55b` predates snapshot token fencing;
+it can be viewed locally, without executing it, using:
+
+```sh
+git show f11e437dfd03a79f684490a68a31f03b5608c55b:security/staging-checkout-attempts.REVIEW.sql
+```
+
+The transaction creates the attempt table, active-attempt uniqueness and
+service-only RPCs. It fences reservation and snapshot writes using the claim token;
+`retryable` or older-than-two-minute `creating` claims can be reclaimed only
+when no order, hold, checkout snapshot, or session is recorded. Snapshots must
+be saved before a Stripe request. Ambiguous later states stay blocked. The
+migration assumes its objects do not already exist and is not an upgrade or
+rollback script for a partially applied version.
+
+## Deployed staging comparison checklist
+
+No direct deployed-source or database comparison was performed for this
+handoff. Repository baseline `a4550727ab6e424e90996c67d822391df3f7b2c7`
+is evidence of source history, **not** proof of deployed versions.
+An authorized operator must obtain the following read-only evidence without
+sharing credentials:
+
+- Confirm staging project and PostgreSQL version, migration history, and
+  absence or exact definitions of the proposed table, index, and RPC names.
+  Compare columns, types, constraints, triggers, RLS, owners, grants and
+  `SECURITY DEFINER` search paths for `auth.users`,
+  `public.staging_customer_access`, `store_internal.staging_policy_versions`,
+  `store_internal.staging_orders`, and `store_internal.staging_test_holds`.
+- Compare deployed `staging_test_reserve(uuid,uuid,integer,text,boolean,text)`
+  and `staging_test_bind(uuid,text)` definitions and permissions against the
+  pinned baseline. Prove reservation creates its order and hold atomically,
+  checks inventory and policy, and retains expected locking and retry rules;
+  confirm binding locks the pending order and reserved hold and sets matching
+  test-session IDs. Check webhook/settlement lock ordering and side effects.
+- Compare deployed `staging-controlled-checkout` and `staging-provider-probe`
+  source/version with the pinned baseline and local files. Verify all callers
+  and old workers: no caller may bypass token-fenced reservation for new
+  attempt IDs, and no older worker may create a Stripe session without first
+  persisting a snapshot. Check service-only access to reconciliation.
+- Reconcile pending or inconsistent orders, holds and Stripe test sessions,
+  including unbound sessions and lost create/bind responses. The previously
+  reported six deducted holds, one released hold, and zero reserved holds are
+  historical observations, not proof of current state or of no open sessions.
+
+## Remaining risks and required approvals
+
+- Two-minute recovery is safe only when every applicable worker uses the
+  fenced reservation RPC and Stripe requests follow a durable snapshot.
+  An older or bypassing worker invalidates that safety argument.
+- Snapshot, order, hold or session ambiguity still requires authorized
+  reconciliation. Do not blindly retry, release inventory, reset claims or
+  alter paid history. The automatic session reconciliation only accepts a
+  verified matching open, unpaid test session with its saved snapshot and
+  reserved hold.
+- Deployed schema, function source, permissions, webhook behavior and actual
+  inventory interaction remain unverified. Service-only permissions must be
+  checked in the deployed environment, not inferred from the synthetic test.
+- A staged rollout has incompatible frontend/controller/provider contracts.
+  Freeze controlled checkout throughout. Confirm backup restoration and
+  rollback strategy before any approved change; do not assume reapplying this
+  migration or reverting code preserves active attempt state.
+
+## Proposed staging deployment sequence
+
+Only after explicit approval and successful read-only comparison:
+
+1. Verify the staging target, capture exact deployed versions, take and verify
+   a staging backup, and prepare a reviewed rollback plan. Keep public checkout
+   and registration disabled.
+2. Pause invitation-only controlled checkout and every other caller able to
+   create these test orders. Drain in-flight requests and older workers;
+   verify no old worker can resume after the fence is enabled. Continue
+   processing verified test webhooks as appropriate.
+3. Reconcile all existing ambiguous orders, holds and Stripe test sessions;
+   preserve paid orders and history. If any cannot be resolved, stop.
+4. With separate authorization, apply the reviewed migration to staging only.
+   Verify objects and grants. Then deploy the matched provider, controller,
+   and staging frontend build, in that order, while checkout remains paused.
+5. Verify deployed versions and gates. With separate owner approval, perform
+   controlled synthetic/test-mode integration checks for both modes, retries,
+   settlement and inventory; reopen invitation-only testing only if all pass.
+
+## Rollback sequence
+
+Pause controlled checkout and drain all in-flight workers first. Preserve the
+attempt table, snapshots, orders, holds, sessions and webhook history; reconcile
+any ambiguous payment or reservation before changing versions. Restore the
+previous matching frontend, controller and provider versions only after their
+compatibility with the current schema and remaining attempts is verified; do
+not resume checkout merely because older code has been restored. Do not drop
+attempt objects, replay migrations, restore a whole backup, or alter inventory
+as an automatic rollback: each can discard or conflict with newer history.
+Any database repair or restore needs its own reviewed plan and explicit
+approval. Keep public checkout and registration disabled throughout.

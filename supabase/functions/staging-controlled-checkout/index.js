@@ -3,12 +3,7 @@ const STAGE="https://bclnypsfhfmsgyoapjxt.supabase.co",ORIGIN="https://staging-p
 const headers={"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Content-Type":"application/json"};
 const out=(d,status=200)=>new Response(JSON.stringify(d),{status,headers});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-async function controlledId(userId,mode){
- const b=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("cope-ui-controlled-v1:"+userId+":"+mode)));
- b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
- const h=Array.from(b.slice(0,16),v=>v.toString(16).padStart(2,"0")).join("");
- return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20);
-}
+const validAttempt=id=>typeof id==="string"&&uuid.test(id);
 Deno.serve(async req=>{
  if(Deno.env.get("SUPABASE_URL")!==STAGE||req.headers.get("origin")!==ORIGIN)return out({error:"Not allowed"},403);
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -26,10 +21,13 @@ Deno.serve(async req=>{
   const raw=await req.text();if(raw.length>3000)return out({error:"Request too large"},413);
   const input=JSON.parse(raw);
   if(input.action==="configuration")return out({test_only:true,public_checkout_enabled:false,public_registration_enabled:false,fixture:"jp-100",quantity:1});
-  if(input.action!=="checkout"||input.confirm_test_only!==true||input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||!["guest","account"].includes(input.mode)||!Array.isArray(input.items)||input.items.length!==1||input.items[0]?.sku!=="jp-100"||input.items[0]?.quantity!==1)return out({error:"Controlled checkout requires one 100-pack, current policy acceptance and test consent"},400);
-  const orderId=await controlledId(user.id,input.mode);
-  const r=await fetch(STAGE+"/functions/v1/staging-provider-probe",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({action:"checkout-create-linked",confirm_test_only:true,policy_acknowledged:true,policy_version:POLICY,policy_language:input.policy_language,mode:input.mode,user_id:input.mode==="account"?user.id:null,order_id:orderId,automatic_mail_test:true}),signal:AbortSignal.timeout(55000)});
-  const d=await r.json();if(!r.ok||d.test_only!==true||d.order_id!==orderId||typeof d.checkout_url!=="string"||new URL(d.checkout_url).origin!=="https://checkout.stripe.com"||!String(d.session_id||"").startsWith("cs_test_"))return out({error:"Test checkout unavailable or already created. Do not retry an ambiguous hold."},409);
-  return out({test_only:true,url:d.checkout_url,total_cents:d.total_cents,mode:d.mode});
+  if(input.action!=="checkout"||!validAttempt(input.attempt_id)||input.confirm_test_only!==true||input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||!["guest","account"].includes(input.mode)||!Array.isArray(input.items)||input.items.length!==1||input.items[0]?.sku!=="jp-100"||input.items[0]?.quantity!==1)return out({error:"Controlled checkout requires one 100-pack, current policy acceptance and test consent"},400);
+  const r=await fetch(STAGE+"/functions/v1/staging-provider-probe",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({action:"checkout-create-linked",confirm_test_only:true,policy_acknowledged:true,policy_version:POLICY,policy_language:input.policy_language,mode:input.mode,tester_id:user.id,user_id:input.mode==="account"?user.id:null,order_id:input.attempt_id,automatic_mail_test:true}),signal:AbortSignal.timeout(55000)});
+  const d=await r.json();
+  if(!r.ok||d.test_only!==true||!validAttempt(d.order_id))return out({error:"Test checkout requires reconciliation. Do not start a new attempt."},409);
+  if(d.state==="terminal")return out({test_only:true,attempt_id:d.order_id,state:"terminal"});
+  if(d.state==="retryable")return out({test_only:true,attempt_id:d.order_id,state:"retryable"});
+  if(d.state!=="ready"||d.mode!==input.mode||typeof d.checkout_url!=="string"||new URL(d.checkout_url).origin!=="https://checkout.stripe.com"||!/^cs_test_[A-Za-z0-9_]+$/.test(d.session_id||""))return out({error:"Test checkout requires reconciliation. Do not start a new attempt."},409);
+  return out({test_only:true,attempt_id:d.order_id,state:"ready",url:d.checkout_url,total_cents:d.total_cents,mode:d.mode});
  }catch{return out({error:"Test checkout unavailable. Do not retry an ambiguous hold."},503);}
 });
