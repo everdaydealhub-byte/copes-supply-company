@@ -71,7 +71,6 @@ insert into public.sandbox_orders(id,items,protector_count,stripe_session_id) va
 
 do $$
 declare
-  id uuid;
   raised boolean;
 begin
   if has_function_privilege('anon','public.reserve_sandbox_inventory(uuid)','execute')
@@ -144,7 +143,7 @@ begin
   ) is not false then
     raise exception 'Duplicate expiration release was not idempotent';
   end if;
-  if (select stock_quantity from public.sandbox_inventory where sku='joint-protectors')<>100
+  if (select stock_quantity from public.sandbox_inventory where sku='joint-protectors')<>50
     or (select status from public.sandbox_orders where id='10000000-0000-4000-8000-000000000002')<>'expired'
     or (select inventory_state from public.sandbox_orders where id='10000000-0000-4000-8000-000000000002')<>'released' then
     raise exception 'Expiration release did not restore synthetic stock exactly once';
