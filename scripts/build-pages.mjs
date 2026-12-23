@@ -4,6 +4,10 @@ import path from 'node:path';
 const root=process.cwd(), target=path.resolve(root,'dist'), mode=process.argv[2]||'staging';
 if(!['staging','production-preview','production'].includes(mode))throw Error('Use staging, production-preview or production');
 const productionLike=mode!=='staging';
+const productionProjectRef='qpaygnrzcwtrcbumfhvi';
+const stagingProjectRef='bclnypsfhfmsgyoapjxt';
+const productionSupabaseUrl=`https://${productionProjectRef}.supabase.co`;
+const stagingSupabaseUrl=`https://${stagingProjectRef}.supabase.co`;
 if(mode==='production'&&process.env.COPE_PRODUCTION_STATIC_APPROVED!=='yes')throw Error('Production artifact requires explicit release approval');
 const common=[
   "ChatGPT Image 5 Nov 2026, 19_20_53.png",
@@ -96,8 +100,22 @@ const productionFiles=[...common,...account.filter(f=>fs.existsSync(path.join(ro
 const files=productionLike?productionFiles:[...common.filter(f=>!stageExclude.has(f)),...account,...stageExtra];
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const index=read('index.html');
-if(mode==='staging'&&(!index.includes('bclnypsfhfmsgyoapjxt')||index.includes('qpaygnrzcwtrcbumfhvi')))throw Error('Wrong staging database');
-if(productionLike&&(!index.includes('qpaygnrzcwtrcbumfhvi')||index.includes('bclnypsfhfmsgyoapjxt')||index.includes('staging-preview.invalid')))throw Error('Wrong production database');
+const textFiles=[...new Set(files)].filter(f=>/\.(?:html|js|mjs)$/.test(f));
+let stagingConfig;
+if(mode==='staging'){
+ if(process.env.COPE_STAGING_SUPABASE_PROJECT_REF!==stagingProjectRef)throw Error('Staging Supabase project reference is missing or incorrect');
+ const stagingKey=process.env.COPE_STAGING_SUPABASE_ANON_KEY?.trim()||'';
+ if(stagingKey.length<20||stagingKey.length>4096||!/^[A-Za-z0-9._-]+$/.test(stagingKey))throw Error('Staging Supabase anon key is missing or invalid');
+ if(!index.includes(productionSupabaseUrl)||!index.includes('const LIVE_STOREFRONT_READY=false;'))throw Error('Staging source must use the reviewed production config and keep checkout disabled');
+ const sourceWithSupabaseUrl=textFiles.map(read).filter(source=>source.includes(productionSupabaseUrl));
+ const productionKeys=new Set(sourceWithSupabaseUrl.flatMap(source=>
+  [...source.matchAll(/(?:sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/g)].map(match=>match[0])));
+ if(productionKeys.size!==1)throw Error('Could not identify the existing Supabase public key for staging replacement');
+ const [productionKey]=productionKeys;
+ if(stagingKey===productionKey)throw Error('Staging Supabase key must differ from the production key');
+ stagingConfig={key:stagingKey,productionKey};
+}
+if(productionLike&&(!index.includes(productionProjectRef)||index.includes(stagingProjectRef)||index.includes('staging-preview.invalid')))throw Error('Wrong production database');
 if(productionLike){
  if(mode==='production-preview'&&!/const LIVE_STOREFRONT_READY\s*=\s*false\s*;/.test(index))throw Error('Production preview requires checkout disabled');
  if(!fs.existsSync(path.join(root,'admin.html'))||!read('admin.html').includes('copes-owner-auth-v1'))throw Error('Owner dashboard missing');
@@ -110,6 +128,19 @@ for(const f of new Set(files)){
  if(!input.startsWith(root+path.sep)||!dest.startsWith(target+path.sep)||!fs.lstatSync(input).isFile()||fs.lstatSync(input).isSymbolicLink()||!fs.realpathSync(input).startsWith(root+path.sep))throw Error('Unsafe/missing file: '+f);
 }
 for(const f of new Set(files)){const dest=path.join(target,f);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.copyFileSync(path.join(root,f),dest);}
+if(mode==='staging'){
+ for(const f of textFiles){
+  const dest=path.join(target,f);
+  const content=read(f).replaceAll(productionSupabaseUrl,stagingSupabaseUrl).replaceAll(stagingConfig.productionKey,stagingConfig.key);
+  fs.writeFileSync(dest,content);
+ }
+ const stagingHost=`${stagingProjectRef}.supabase.co`;
+ for(const f of new Set(files)){
+  const content=fs.readFileSync(path.join(target,f));
+  if(content.includes(Buffer.from(productionProjectRef))||content.includes(Buffer.from(productionSupabaseUrl))||content.includes(Buffer.from(stagingConfig.productionKey)))throw Error('Production Supabase reference or public key remains in staging artifact');
+  if(textFiles.includes(f)&&[...content.toString('utf8').matchAll(/https:\/\/([a-z0-9-]+\.supabase\.co)/gi)].some(match=>match[1]!==stagingHost))throw Error('Unexpected Supabase project in staging artifact');
+ }
+}
 if(productionLike){
  fs.writeFileSync(path.join(target,'_headers'),"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Content-Security-Policy: object-src 'none'; base-uri 'self'; frame-ancestors 'none'\n"+(mode==='production-preview'?"  X-Robots-Tag: noindex, nofollow\n":"")+"/admin*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n/account*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n");
  // No Pages Functions: all payment/auth/fulfillment remains in Supabase.
