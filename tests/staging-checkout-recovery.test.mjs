@@ -39,7 +39,9 @@ function harness(){
     a??=attempts.get(d.p_id);
     if(a&&(a.actor!==d.p_actor||a.mode!==d.p_mode||a.language!==d.p_language))return new Response('',{status:409});
     if(a){
-     if(a.state==='retryable'){a.state='creating';a.preflightToken=token();return ok({id:a.id,created:true,state:a.state,preflight_token:a.preflightToken});}
+     if((a.state==='retryable'||(a.state==='creating'&&a.expired))&&!a.params&&!a.session&&!a.orderStatus&&!a.holdState){
+      a.state='creating';a.expired=false;a.preflightToken=token();return ok({id:a.id,created:true,state:a.state,preflight_token:a.preflightToken});
+     }
      return ok({id:a.id,created:false,state:a.state,session_id:a.session,checkout_params:a.params,
       order_status:a.orderStatus,hold_state:a.holdState,bound_session:a.session,hold_session:a.session});
     }
@@ -54,8 +56,11 @@ function harness(){
     a.state='retryable';
     return losePreflightResponse?new Response('',{status:503}):ok(true);
    }
-   if(name==='staging_test_reserve'){
-    calls.reserve++;const a=attempts.get(d.p_order);
+   if(name==='staging_checkout_attempt_reserve'){
+    const a=attempts.get(d.p_order);
+    if(!a||a.state!=='creating'||a.preflightToken!==d.p_token||a.params||a.session||a.orderStatus||a.holdState||
+       a.language!==d.p_language||d.p_policy!==policy||(a.mode==='guest'?d.p_user!==null:d.p_user!==a.actor))return new Response('',{status:409});
+    calls.reserve++;
     a.orderStatus='pending';a.holdState='reserved';
     if(failReserveAfter)return new Response('',{status:503});
     return ok({order_id:a.id,subtotal_cents:1299,shipping_cents:d.p_shipping,total_cents:1299+d.p_shipping});
@@ -118,6 +123,7 @@ function harness(){
   setEmptyQuote:value=>{emptyQuote=value;},setFailReserveAfter:value=>{failReserveAfter=value;},
   setFailPreflightRetry:value=>{failPreflightRetry=value;},
   setLosePreflightResponse:value=>{losePreflightResponse=value;},
+  expireClaim:id=>{attempts.get(id).expired=true;},
   pauseProduct(){let release;productWait=new Promise(resolve=>{release=resolve;});return ()=>{productWait=null;release();};}};
 }
 
@@ -175,13 +181,55 @@ test('a successful Shippo response without an eligible rate is retryable',async(
  assert.deepEqual(h.calls,{reserve:1,quote:2,create:1,bind:1});
 });
 
+test('retryable attempts with any payment or reservation artifact remain blocked',async()=>{
+ for(const [field,value] of [['orderStatus','pending'],['holdState','reserved'],['params','fixture'],['session','cs_test_fixture']]){
+  const h=harness();h.setFailProduct(true);
+  assert.equal((await (await h.send(ids[0])).json()).state,'retryable');
+  const attempt=h.attempts.get(ids[0]),token=attempt.preflightToken;
+  attempt[field]=value;h.setFailProduct(false);
+  assert.equal((await h.send(ids[0])).status,409,field);
+  assert.equal(attempt.state,'retryable',field);
+  assert.equal(attempt.preflightToken,token,field);
+  assert.deepEqual(h.calls,{reserve:0,quote:0,create:0,bind:0},field);
+ }
+});
+
 test('an ambiguous reservation failure stays blocked and does not create another hold',async()=>{
  const h=harness();h.setFailReserveAfter(true);
  assert.equal((await h.send(ids[0])).status,409);
- h.setFailReserveAfter(false);
+ h.setFailReserveAfter(false);h.expireClaim(ids[0]);
  assert.equal((await h.send(ids[0])).status,409);
  assert.equal(h.attempts.get(ids[0]).state,'creating');
  assert.deepEqual(h.calls,{reserve:1,quote:1,create:0,bind:0});
+});
+
+test('a stale worker cannot reserve after crash recovery rotates its claim',async()=>{
+ const h=harness(),release=h.pauseProduct(),first=h.send(ids[0]);
+ await new Promise(resolve=>setImmediate(resolve));
+ const oldToken=h.attempts.get(ids[0]).preflightToken;
+ h.expireClaim(ids[0]);
+ const recovered=h.send(ids[0]);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.notEqual(h.attempts.get(ids[0]).preflightToken,oldToken);
+ assert.equal((await h.send(ids[1])).status,409);
+ release();
+ assert.equal((await first).status,409);
+ assert.equal((await (await recovered).json()).state,'ready');
+ assert.deepEqual(h.calls,{reserve:1,quote:2,create:1,bind:1});
+});
+
+test('a second crash before reservation can be recovered after another claim expires',async()=>{
+ const h=harness();h.setFailProduct(true);h.setFailPreflightRetry(true);
+ assert.equal((await h.send(ids[0])).status,409);
+ const first=h.attempts.get(ids[0]).preflightToken;
+ h.expireClaim(ids[0]);
+ assert.equal((await h.send(ids[0])).status,409);
+ const second=h.attempts.get(ids[0]).preflightToken;
+ assert.notEqual(second,first);
+ h.setFailProduct(false);h.setFailPreflightRetry(false);h.expireClaim(ids[0]);
+ assert.equal((await (await h.send(ids[0])).json()).state,'ready');
+ assert.notEqual(h.attempts.get(ids[0]).preflightToken,second);
+ assert.deepEqual(h.calls,{reserve:1,quote:1,create:1,bind:1});
 });
 
 test('failed preflight reset stays blocked instead of guessing that a retry is safe',async()=>{
@@ -221,7 +269,7 @@ test('concurrent retries and stale preflight resets cannot start duplicate check
 test('ambiguous bind failure blocks retries and new IDs in the same mode',async()=>{
  const h=harness();h.setFailBind(true);
  assert.equal((await h.send(ids[0])).status,409);
- h.setFailBind(false);
+ h.setFailBind(false);h.expireClaim(ids[0]);
  assert.equal((await h.send(ids[0])).status,409);
  assert.equal((await h.send(ids[1])).status,409);
  assert.deepEqual(h.calls,{reserve:1,quote:1,create:1,bind:1});
@@ -230,7 +278,7 @@ test('ambiguous bind failure blocks retries and new IDs in the same mode',async(
 test('a lost Stripe creation response blocks retries without creating another session',async()=>{
  const h=harness();h.setFailCreateAfter(true);
  assert.equal((await h.send(ids[0])).status,409);
- h.setFailCreateAfter(false);
+ h.setFailCreateAfter(false);h.expireClaim(ids[0]);
  assert.equal((await h.send(ids[0])).status,409);
  assert.equal((await h.send(ids[1])).status,409);
  assert.deepEqual(h.calls,{reserve:1,quote:1,create:1,bind:0});

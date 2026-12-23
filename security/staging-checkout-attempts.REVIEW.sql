@@ -1,4 +1,7 @@
 -- REVIEW ONLY: staging checkout attempts. Do not apply to production.
+-- Recovery requires every worker for these attempt IDs to reserve through the
+-- fenced RPC, and staging_test_reserve to atomically create the order and hold.
+-- Drain older workers before enabling recovery; snapshots precede Stripe calls.
 begin;
 
 do $$ begin
@@ -17,6 +20,7 @@ create table store_internal.staging_checkout_attempts (
  policy_language text not null check (policy_language in ('en','es-MX')),
  state text not null default 'creating' check (state in ('creating','retryable','ready','terminal')),
  preflight_token uuid not null default gen_random_uuid(),
+ claim_started_at timestamptz not null default clock_timestamp(),
  shipping_rate_id text,
  shipping_cents integer,
  checkout_params text,
@@ -64,8 +68,14 @@ begin
     or not exists(select 1 from store_internal.staging_policy_versions where version=p_policy and active)) then
   raise exception 'Attempt policy mismatch';
  end if;
- if a.state='retryable' then
-  update store_internal.staging_checkout_attempts set state='creating',preflight_token=gen_random_uuid()
+ -- Reservation takes the same row lock and requires this token before any Stripe call.
+ if (a.state='retryable' or (not fresh and a.state='creating'
+    and a.claim_started_at < clock_timestamp()-interval '2 minutes'))
+    and a.checkout_params is null and a.stripe_session_id is null
+    and not exists(select 1 from store_internal.staging_orders o where o.id=a.id)
+    and not exists(select 1 from store_internal.staging_test_holds h where h.order_id=a.id) then
+  update store_internal.staging_checkout_attempts
+   set state='creating',preflight_token=gen_random_uuid(),claim_started_at=clock_timestamp()
    where id=a.id returning * into a;
   fresh:=true;
  end if;
@@ -78,9 +88,28 @@ begin
   'order_status',order_status,'hold_state',hold_state,'bound_session',bound_session,'hold_session',hold_session);
 end $$;
 
+create function public.staging_checkout_attempt_reserve(
+ p_order uuid,p_token uuid,p_user uuid,p_shipping integer,p_policy text,p_ack boolean,p_language text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare a store_internal.staging_checkout_attempts%rowtype;
+begin
+ select * into a from store_internal.staging_checkout_attempts where id=p_order for update;
+ if not found or a.state<>'creating' or a.preflight_token is distinct from p_token
+    or a.checkout_params is not null or a.stripe_session_id is not null
+    or a.policy_version is distinct from p_policy or a.policy_language is distinct from p_language
+    or (a.mode='guest' and p_user is not null) or (a.mode='account' and p_user is distinct from a.actor_id)
+    or exists(select 1 from store_internal.staging_orders o where o.id=p_order)
+    or exists(select 1 from store_internal.staging_test_holds h where h.order_id=p_order) then
+  raise exception 'Checkout claim requires reconciliation';
+ end if;
+ return public.staging_test_reserve(p_order,p_user,p_shipping,p_policy,p_ack,p_language);
+end $$;
+
 create function public.staging_checkout_attempt_preflight_retry(p_id uuid,p_token uuid)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
+ perform 1 from store_internal.staging_checkout_attempts where id=p_id for update;
+ if not found then return false; end if;
  update store_internal.staging_checkout_attempts a set state='retryable'
   where a.id=p_id and a.state='creating' and a.preflight_token=p_token
     and a.checkout_params is null and a.stripe_session_id is null
@@ -141,12 +170,14 @@ begin
 end $$;
 
 revoke all on function public.staging_checkout_attempt_begin(uuid,uuid,text,text,text),
+ public.staging_checkout_attempt_reserve(uuid,uuid,uuid,integer,text,boolean,text),
  public.staging_checkout_attempt_preflight_retry(uuid,uuid),
  public.staging_checkout_attempt_snapshot(uuid,text,integer,text),
  public.staging_checkout_attempt_bind(uuid,text),
  public.staging_checkout_attempt_lookup(uuid),
  public.staging_checkout_attempt_terminal(uuid,text) from public,anon,authenticated;
 grant execute on function public.staging_checkout_attempt_begin(uuid,uuid,text,text,text),
+ public.staging_checkout_attempt_reserve(uuid,uuid,uuid,integer,text,boolean,text),
  public.staging_checkout_attempt_preflight_retry(uuid,uuid),
  public.staging_checkout_attempt_snapshot(uuid,text,integer,text),
  public.staging_checkout_attempt_bind(uuid,text),

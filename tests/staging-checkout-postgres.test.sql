@@ -20,6 +20,7 @@ begin
  end loop;
  foreach fn in array array[
   'public.staging_checkout_attempt_begin(uuid,uuid,text,text,text)'::regprocedure,
+  'public.staging_checkout_attempt_reserve(uuid,uuid,uuid,integer,text,boolean,text)'::regprocedure,
   'public.staging_checkout_attempt_preflight_retry(uuid,uuid)'::regprocedure,
   'public.staging_checkout_attempt_snapshot(uuid,text,integer,text)'::regprocedure,
   'public.staging_checkout_attempt_bind(uuid,text)'::regprocedure,
@@ -74,9 +75,15 @@ begin
     or not exists(select 1 from store_internal.staging_test_holds where order_id=id1 and state='deducted') then
   raise exception 'Paid history changed';
  end if;
+ token:=(b->>'preflight_token')::uuid;
+ begin
+  perform public.staging_checkout_attempt_reserve(id2,token,null,700,'fixture-policy',true,'en');
+  raise exception 'Account reservation accepted guest identity';
+ exception when raise_exception then
+  if sqlerrm<>'Checkout claim requires reconciliation' then raise; end if;
+ end;
+ perform public.staging_checkout_attempt_reserve(id2,token,actor1,700,'fixture-policy',true,'en');
  if not public.staging_checkout_attempt_snapshot(id2,repeat('b',32),700,'fixture-account') then raise exception 'Account snapshot failed'; end if;
- insert into store_internal.staging_orders values(id2,'pending',null);
- insert into store_internal.staging_test_holds values(id2,'reserved',null);
  begin
   perform public.staging_checkout_attempt_bind(id2,'cs_test_fixture_1');
   raise exception 'Duplicate session accepted';
@@ -97,18 +104,91 @@ begin
  update store_internal.staging_test_holds set state='deducted' where order_id=id3;
  if not public.staging_checkout_attempt_terminal(id3,'cs_test_fixture_3') then raise exception 'Refunded order not terminal'; end if;
 
- -- Crash before reset: retry must remain blocked, not claim a fresh attempt.
+ -- A live claim stays blocked; a stale claim with an order or hold is ambiguous.
  a:=public.staging_checkout_attempt_begin('10000000-0000-4000-8000-000000000003',actor2,'guest','fixture-policy','en');
  b:=public.staging_checkout_attempt_begin('10000000-0000-4000-8000-000000000004',actor2,'guest','fixture-policy','en');
  if b->>'id'<>a->>'id' or (b->>'created')::boolean is not false or b->>'state'<>'creating' then
   raise exception 'Interrupted preflight unexpectedly restarted';
  end if;
  token:=(a->>'preflight_token')::uuid;
+ if not public.staging_checkout_attempt_preflight_retry((a->>'id')::uuid,token) then raise exception 'Retryable setup failed'; end if;
+ insert into store_internal.staging_orders values((a->>'id')::uuid,'pending',null);
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false or b->>'state'<>'retryable' then raise exception 'Retryable order reclaimed'; end if;
+ delete from store_internal.staging_orders where id=(a->>'id')::uuid;
+ insert into store_internal.staging_test_holds values((a->>'id')::uuid,'reserved',null);
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false or b->>'state'<>'retryable' then raise exception 'Retryable hold reclaimed'; end if;
+ delete from store_internal.staging_test_holds where order_id=(a->>'id')::uuid;
+ update store_internal.staging_checkout_attempts set checkout_params='ambiguous' where id=(a->>'id')::uuid;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false or b->>'state'<>'retryable' then raise exception 'Retryable snapshot reclaimed'; end if;
+ update store_internal.staging_checkout_attempts set checkout_params=null,stripe_session_id='cs_test_ambiguous' where id=(a->>'id')::uuid;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false or b->>'state'<>'retryable' then raise exception 'Retryable session reclaimed'; end if;
+ update store_internal.staging_checkout_attempts set stripe_session_id=null where id=(a->>'id')::uuid;
+ if (select preflight_token from store_internal.staging_checkout_attempts where id=(a->>'id')::uuid) is distinct from token then
+  raise exception 'Ambiguous retryable token changed';
+ end if;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ new_token:=(b->>'preflight_token')::uuid;
+ if (b->>'created')::boolean is not true or new_token is null or new_token=token then raise exception 'Clean retryable claim did not resume'; end if;
+ token:=new_token;
+ update store_internal.staging_checkout_attempts set claim_started_at=clock_timestamp()-interval '3 minutes' where id=(a->>'id')::uuid;
  insert into store_internal.staging_orders values((a->>'id')::uuid,'pending',null);
  if public.staging_checkout_attempt_preflight_retry((a->>'id')::uuid,token) then raise exception 'Existing order reset'; end if;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false then raise exception 'Existing order reclaimed'; end if;
  delete from store_internal.staging_orders where id=(a->>'id')::uuid;
  insert into store_internal.staging_test_holds values((a->>'id')::uuid,'reserved',null);
  if public.staging_checkout_attempt_preflight_retry((a->>'id')::uuid,token) then raise exception 'Existing hold reset'; end if;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false then raise exception 'Existing hold reclaimed'; end if;
+ delete from store_internal.staging_test_holds where order_id=(a->>'id')::uuid;
+ update store_internal.staging_checkout_attempts set checkout_params='ambiguous' where id=(a->>'id')::uuid;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false then raise exception 'Snapshot reclaimed'; end if;
+ update store_internal.staging_checkout_attempts set checkout_params=null,stripe_session_id='cs_test_ambiguous' where id=(a->>'id')::uuid;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false then raise exception 'Session reclaimed'; end if;
+ update store_internal.staging_checkout_attempts set stripe_session_id=null where id=(a->>'id')::uuid;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ new_token:=(b->>'preflight_token')::uuid;
+ if (b->>'created')::boolean is not true or new_token is null or new_token=token then raise exception 'Stale claim not fenced'; end if;
+ begin
+  perform public.staging_checkout_attempt_reserve((a->>'id')::uuid,token,null,656,'fixture-policy',true,'en');
+  raise exception 'Stale claim reserved';
+ exception when raise_exception then
+  if sqlerrm<>'Checkout claim requires reconciliation' then raise; end if;
+ end;
+ -- A crash in recovery also expires; the superseded recovery token must fail.
+ token:=new_token;
+ update store_internal.staging_checkout_attempts set claim_started_at=clock_timestamp()-interval '3 minutes' where id=(a->>'id')::uuid;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ new_token:=(b->>'preflight_token')::uuid;
+ if (b->>'created')::boolean is not true or new_token is null or new_token=token then raise exception 'Recovery claim not renewed'; end if;
+ begin
+  perform public.staging_checkout_attempt_reserve((a->>'id')::uuid,token,null,656,'fixture-policy',true,'en');
+  raise exception 'Stale recovery reserved';
+ exception when raise_exception then
+  if sqlerrm<>'Checkout claim requires reconciliation' then raise; end if;
+ end;
+ begin
+  perform public.staging_checkout_attempt_reserve((a->>'id')::uuid,new_token,actor2,656,'fixture-policy',true,'en');
+  raise exception 'Guest reservation accepted account identity';
+ exception when raise_exception then
+  if sqlerrm<>'Checkout claim requires reconciliation' then raise; end if;
+ end;
+ perform public.staging_checkout_attempt_reserve((a->>'id')::uuid,new_token,null,656,'fixture-policy',true,'en');
+ begin
+  perform public.staging_checkout_attempt_reserve((a->>'id')::uuid,new_token,null,656,'fixture-policy',true,'en');
+  raise exception 'Duplicate reservation accepted';
+ exception when raise_exception then
+  if sqlerrm<>'Checkout claim requires reconciliation' then raise; end if;
+ end;
+ update store_internal.staging_checkout_attempts set claim_started_at=clock_timestamp()-interval '3 minutes' where id=(a->>'id')::uuid;
+ b:=public.staging_checkout_attempt_begin((a->>'id')::uuid,actor2,'guest','fixture-policy','en');
+ if (b->>'created')::boolean is not false then raise exception 'Reserved claim was reclaimed'; end if;
 end $$;
 
 -- Exercise privileges, not merely grant metadata.

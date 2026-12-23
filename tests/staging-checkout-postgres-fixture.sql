@@ -21,11 +21,24 @@ begin
  update store_internal.staging_test_holds set session_id=p_session where order_id=p_order;
 end $$;
 
+create function public.staging_test_reserve(
+ p_order uuid,p_user uuid,p_shipping integer,p_policy text,p_ack boolean,p_language text)
+returns jsonb language plpgsql as $$
+begin
+ if p_ack is distinct from true then raise exception 'Fixture requires acknowledgment'; end if;
+ insert into store_internal.staging_orders values(p_order,'pending',null);
+ insert into store_internal.staging_test_holds values(p_order,'reserved',null);
+ return jsonb_build_object('order_id',p_order,'subtotal_cents',1299,
+  'shipping_cents',p_shipping,'total_cents',1299+p_shipping);
+end $$;
+
 insert into auth.users values
  ('00000000-0000-4000-8000-000000000001',now()),
  ('00000000-0000-4000-8000-000000000002',now()),
  ('00000000-0000-4000-8000-000000000003',now()),
  ('00000000-0000-4000-8000-000000000004',null),
- ('00000000-0000-4000-8000-000000000005',now());
+ ('00000000-0000-4000-8000-000000000005',now()),
+ ('00000000-0000-4000-8000-000000000006',now()),
+ ('00000000-0000-4000-8000-000000000007',now());
 insert into public.staging_customer_access select id from auth.users;
 insert into store_internal.staging_policy_versions values ('fixture-policy',true);

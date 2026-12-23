@@ -123,6 +123,73 @@ async function interruptedTransaction() {
   client.child.kill();
  }
 }
+async function reservationRecoveryRaces() {
+ const reserveActor = '00000000-0000-4000-8000-000000000006';
+ const recoverActor = '00000000-0000-4000-8000-000000000007';
+ const reserveId = '50000000-0000-4000-8000-000000000001';
+ const recoverId = '50000000-0000-4000-8000-000000000002';
+ const begin = (id, actor) => `public.staging_checkout_attempt_begin('${id}','${actor}','guest','fixture-policy','en')`;
+ const reserve = (id, token) => `public.staging_checkout_attempt_reserve('${id}','${token}',null,656,'fixture-policy',true,'en')`;
+ const claim = (id, actor) => {
+  const result = JSON.parse(sql('checkout_test', `select ${begin(id,actor)};`).stdout.trim());
+  sql('checkout_test', `update store_internal.staging_checkout_attempts set claim_started_at=clock_timestamp()-interval '3 minutes' where id='${id}';`);
+  return result.preflight_token;
+ };
+ let holder, waiter, extra;
+ try {
+  const token = claim(reserveId,reserveActor);
+  holder = session('checkout_fixture_reservation_holder');
+  waiter = session('checkout_fixture_recovery_waiter');
+  extra = session('checkout_fixture_reset_waiter');
+  holder.child.stdin.write(`begin;\nselect ${reserve(reserveId,token)};\n\\echo RESERVE_HELD\n`);
+  await until(() => holder.stdout.includes('RESERVE_HELD') || holder.child.exitCode !== null, 'reservation lock');
+  if (!holder.stdout.includes('RESERVE_HELD')) throw new Error(`Reservation failed: ${holder.stderr}`);
+  waiter.child.stdin.write(`select ${begin(reserveId,reserveActor)};\n\\echo RECOVERY_DONE\n`);
+  await until(() => lockWaiter('checkout_fixture_recovery_waiter') || waiter.child.exitCode !== null, 'recovery to wait for reservation');
+  if (waiter.child.exitCode !== null) throw new Error(`Recovery failed: ${waiter.stderr}`);
+  extra.child.stdin.write(`select public.staging_checkout_attempt_preflight_retry('${reserveId}','${token}');\n\\echo RESET_DONE\n`);
+  await until(() => lockWaiter('checkout_fixture_reset_waiter') || extra.child.exitCode !== null, 'reset to wait for reservation');
+  if (extra.child.exitCode !== null) throw new Error(`Reset failed: ${extra.stderr}`);
+  holder.child.stdin.end('commit;\n');
+  await until(() => waiter.stdout.includes('RECOVERY_DONE') || waiter.child.exitCode !== null, 'recovery after reservation');
+  if (!waiter.stdout.includes('RECOVERY_DONE')) throw new Error(`Recovery failed: ${waiter.stderr}`);
+  const result = JSON.parse(waiter.stdout.split('\n').find(line => line.startsWith('{')));
+  if (result.created !== false || result.order_status !== 'pending' || result.hold_state !== 'reserved') throw new Error('Recovery ignored committed reservation');
+  await until(() => extra.stdout.includes('RESET_DONE') || extra.child.exitCode !== null, 'reset after reservation');
+  if (!/^f$/m.test(extra.stdout)) throw new Error(`Reset ignored committed reservation: ${extra.stdout} ${extra.stderr}`);
+  console.log('PASS reservation lock prevents concurrent recovery and reset');
+ } finally {
+  for (const s of [holder,waiter,extra]) if (s) { s.child.stdin.destroy(); s.child.kill(); }
+ }
+ try {
+  const token = claim(recoverId,recoverActor);
+  holder = session('checkout_fixture_recovery_holder');
+  waiter = session('checkout_fixture_reservation_waiter');
+  extra = session('checkout_fixture_second_recovery');
+  holder.child.stdin.write(`begin;\nselect ${begin(recoverId,recoverActor)};\n\\echo RECOVER_HELD\n`);
+  await until(() => holder.stdout.includes('RECOVER_HELD') || holder.child.exitCode !== null, 'recovery lock');
+  if (!holder.stdout.includes('RECOVER_HELD')) throw new Error(`Recovery failed: ${holder.stderr}`);
+  waiter.child.stdin.end(`select ${reserve(recoverId,token)};\n`);
+  await until(() => lockWaiter('checkout_fixture_reservation_waiter') || waiter.child.exitCode !== null, 'stale reservation to wait');
+  if (waiter.child.exitCode !== null) throw new Error(`Stale reservation did not wait: ${waiter.stderr}`);
+  extra.child.stdin.write(`select ${begin(recoverId,recoverActor)};\n\\echo SECOND_RECOVERY_DONE\n`);
+  await until(() => lockWaiter('checkout_fixture_second_recovery') || extra.child.exitCode !== null, 'second recovery to wait');
+  if (extra.child.exitCode !== null) throw new Error(`Second recovery failed: ${extra.stderr}`);
+  holder.child.stdin.end('commit;\n');
+  await until(() => waiter.child.exitCode !== null, 'stale reservation to fail');
+  if (waiter.child.exitCode === 0 || !waiter.stderr.includes('Checkout claim requires reconciliation')) throw new Error('Stale reservation was not rejected');
+  await until(() => extra.stdout.includes('SECOND_RECOVERY_DONE') || extra.child.exitCode !== null, 'second recovery to finish');
+  if (!extra.stdout.includes('SECOND_RECOVERY_DONE')) throw new Error(`Second recovery failed: ${extra.stderr}`);
+  const second = JSON.parse(extra.stdout.split('\n').find(line => line.startsWith('{')));
+  if (second.created !== false) throw new Error('Concurrent recovery acquired a second claim');
+  const untouched = sql('checkout_test', `select not exists(select 1 from store_internal.staging_orders where id='${recoverId}')
+   and not exists(select 1 from store_internal.staging_test_holds where order_id='${recoverId}');`).stdout.trim();
+  if (untouched !== 't') throw new Error('Stale reservation created an order or hold');
+  console.log('PASS recovery lock fences stale reservation and concurrent recovery');
+ } finally {
+  for (const s of [holder,waiter,extra]) if (s) { s.child.stdin.destroy(); s.child.kill(); }
+ }
+}
 
 try {
  const cached = docker(['image', 'inspect', image], undefined, true);
@@ -156,8 +223,8 @@ try {
  console.log('PASS synthetic permissions, state, retry fencing, and interrupted preflight checks');
  await concurrency();
  await interruptedTransaction();
- console.log('NOTE: interrupted preflight remains blocked; safe operator reconciliation still needs a defined procedure.');
- console.log('NOTE: synthetic bind stub does not validate real inventory or deployed schema.');
+ await reservationRecoveryRaces();
+ console.log('NOTE: synthetic reserve/bind stubs do not validate real inventory or deployed schema.');
 } catch (error) {
  console.error(error.message);
  process.exitCode = 1;
