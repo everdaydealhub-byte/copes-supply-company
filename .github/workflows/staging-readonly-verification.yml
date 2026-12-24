@@ -1,0 +1,59 @@
+name: Read-only staging checkout verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_read_only:
+        description: Confirm this job only reads staging metadata
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-readonly-verification
+  cancel-in-progress: false
+
+jobs:
+  verify-staging:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_read_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: staging-readonly
+    steps:
+      - name: Check out pinned staging verifier
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: f3ffb8491f32f4562076fdf723880d785f60a415
+          path: verification-source
+          persist-credentials: false
+
+      - name: Install PostgreSQL client if needed
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends --yes postgresql-client
+          fi
+          psql --version
+          node --version
+
+      - name: Write trusted staging database CA
+        env:
+          STAGING_DB_CA_CERT: ${{ secrets.STAGING_DB_CA_CERT }}
+        run: |
+          test -n "$STAGING_DB_CA_CERT" || { echo "Missing staging database CA certificate"; exit 1; }
+          umask 077
+          printf '%s\n' "$STAGING_DB_CA_CERT" > "$RUNNER_TEMP/staging-ca.crt"
+
+      - name: Run read-only staging verification
+        working-directory: verification-source
+        env:
+          STAGING_PROJECT_REF: bclnypsfhfmsgyoapjxt
+          STAGING_DB_USER: ${{ secrets.STAGING_DB_USER }}
+          STAGING_DB_PASSWORD: ${{ secrets.STAGING_DB_PASSWORD }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PGSSLROOTCERT: ${{ runner.temp }}/staging-ca.crt
+        run: node security/verify-staging-checkout.mjs
