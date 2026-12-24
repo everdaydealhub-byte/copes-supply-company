@@ -27,7 +27,7 @@ jobs:
       - name: Check out pinned staging verifier
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 481bbfedbafa614150c62bac832e029fc4da8fef
+          ref: f3ffb8491f32f4562076fdf723880d785f60a415
           path: verification-source
           persist-credentials: false
 

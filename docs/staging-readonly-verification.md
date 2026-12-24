@@ -8,6 +8,12 @@ read customer or order rows. Its report contains schema/function metadata and
 database gate and active-policy status. It does not inspect the Supabase Auth
 signup configuration, which must be verified separately before any launch.
 
+**Not ready for activation:** the current verifier always exits unsuccessfully,
+even if its other checks pass. RLS policy adequacy, effective role privileges,
+and Edge Function authentication lack a reviewed baseline and are explicitly
+reported as unverified. Review and implement these checks before adding
+credentials or running the workflow.
+
 ## Before enabling the workflow
 
 The workflow refers to a GitHub Environment; the YAML does not configure that
@@ -35,6 +41,9 @@ not an authorization boundary. Grant only the catalog visibility and `SELECT`
 access needed for `public.live_checkout_gate(enabled)`,
 `public.storefront_customer_account_gate(enabled)`, and
 `store_internal.staging_policy_versions(version, active)`.
+The verifier rejects elevated role attributes, role membership, and ownership
+of checked tables. It does not establish that direct grants, `PUBLIC` grants,
+or callable security-definer functions are safe; those still need review.
 
 The verifier sets `row_security` to `off`, so PostgreSQL rejects a query when
 RLS would apply instead of silently filtering its results. Ordinary restricted
@@ -45,12 +54,17 @@ separately approved staging database change; until then the verifier fails
 closed. Missing gates, missing/multiple gate rows, and enabled gates also fail.
 The existing staging account gate may intentionally be enabled for invited
 users; this check reports that as unsafe rather than changing it.
+Enabled RLS and a policy count do not establish that policy expressions are
+safe; no reviewed policy baseline has yet been established.
 
 The workflow connects only to the fixed project `bclnypsfhfmsgyoapjxt`.
 PostgreSQL uses `verify-full` with the supplied trusted CA, validating the
 certificate chain and hostname. The Supabase token should be a
 scoped personal access token restricted to that project and the
 `edge_functions_read` permission required by the Management API endpoint.
+The inventory requires each function to be ACTIVE and the signed Stripe
+webhook to have JWT verification disabled. The other functions' gateway
+settings and the deployed code's authentication are not yet verified.
 
 The GitHub-hosted runner must be able to reach
 `db.bclnypsfhfmsgyoapjxt.supabase.co:5432` and `api.supabase.com`. Supabase
