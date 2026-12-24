@@ -34,7 +34,10 @@ try {
     return route.fulfill({status:404});
    }
    const endpoint=u.pathname.split("/").at(-1);let json=[];
-   if(endpoint==="products")json=rows;
+   if(endpoint==="products"){
+    const id=u.searchParams.get("id");
+    json=id?rows.filter(row=>id==="eq."+row.id):rows;
+   }
    if(endpoint==="storefront_inventory_status")json=availability;
    if(endpoint==="storefront_cart_available"){calls.push(route.request().postDataJSON());json=true;}
    if(endpoint==="storefront_category_appearance")json=[{mobile_trowel:true}];
@@ -79,7 +82,7 @@ try {
   assert.equal(await page.locator("#joint-catalog .cart-price").innerText(),"$50.00");
   await select.selectOption(rows[6].sku);
   assert.equal(await page.locator("#joint-catalog .cart-price").innerText(),"$90.00");
-  await page.locator("#joint-catalog button").click();
+  await page.locator("#joint-catalog").getByRole("button",{name:"Add to Cart",exact:true}).click();
   await page.waitForFunction(()=>document.getElementById("cart-count").textContent==="1");
   assert.ok(calls.some(c=>c.p_items.some(p=>p.sku===rows[6].sku&&p.quantity===1)));
   await page.locator("#store-nav-cart").click();
@@ -91,6 +94,7 @@ try {
   await page.locator("#joint-protectors").waitFor();
   await page.locator("#joint-catalog a[data-store-product-link]").click();
   await page.locator("#productDetail").waitFor();
+  assert.equal(await page.locator("#pageTitle").innerText(),rows[6].name);
   await page.locator("#store-back").click();
   await page.locator("#joint-protectors").waitFor();
   await page.locator("#store-back").click();
@@ -103,6 +107,7 @@ try {
   await page.locator("#categories").waitFor();
   await page.goto(loc+"reviews.html?sku=jp-100");
   await page.locator("#productDetail").waitFor();
+  assert.equal(await page.locator("#pageTitle").innerText(),rows[1].name);
   await page.locator("#store-back").click();
   await page.waitForURL("**/index.html#joint-protectors");
   await page.locator("#joint-protectors").waitFor();
@@ -110,8 +115,8 @@ try {
   await page.locator("#categories").waitFor();
   await page.goto(loc+"?lang=es-MX#joint-protectors");
   await page.locator("#joint-protectors").waitFor();
-  assert.equal(await page.locator("#store-back").innerText(),"\nAtr�s");
-  assert.equal(await page.locator("#joint-catalog select").getAttribute("aria-label"),"Tama�o del paquete");
+  assert.equal(await page.locator("#store-back [data-back-label]").innerText(),"Atrás");
+  assert.equal(await page.locator("#joint-catalog select").getAttribute("aria-label"),"Tamaño del paquete");
   assert.equal(await page.locator("#store-nav").evaluate(n=>n.scrollWidth<=innerWidth),true);
   assert.deepEqual(errors,[]);
   console.log("PASS fixture",width,"navigation, direct product link, cart, policies, pack pricing, checkout lock and Spanish");
