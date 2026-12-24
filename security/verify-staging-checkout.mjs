@@ -13,6 +13,7 @@ export const REQUIRED_RELATIONS = [
   ["public", "shipping_boxes", false, true],
   ["public", "staging_checkout_attempts", false, false],
   ["public", "live_checkout_gate", false, false],
+  ["public", "storefront_customer_account_gate", false, false],
   ["store_internal", "staging_orders", true, true],
   ["store_internal", "staging_policy_versions", true, true],
   ["store_internal", "staging_policy_acceptances", true, true],
@@ -81,7 +82,7 @@ SELECT jsonb_build_object(
     SELECT jsonb_agg(jsonb_build_object(
       'schema', n.nspname,
       'name', f.proname,
-      'arguments', pg_get_function_identity_arguments(f.oid),
+      'arguments', oidvectortypes(f.proargtypes),
       'security_definer', f.prosecdef,
       'service_role_execute', has_function_privilege('service_role', f.oid, 'EXECUTE'),
       'anon_execute', has_function_privilege('anon', f.oid, 'EXECUTE'),
@@ -109,14 +110,15 @@ function readOnlyQuery(sql, { env, spawnSyncImpl, psqlBin }) {
     PGPORT: "5432",
     PGDATABASE: env.STAGING_DB_NAME || "postgres",
     PGUSER: env.STAGING_DB_USER,
-    PGSSLMODE: "require",
+    PGSSLMODE: "verify-full",
+    PGCONNECT_TIMEOUT: "10",
   };
   for (const name of ["PGPASSFILE", "PGSSLROOTCERT"]) {
     if (env[name]) childEnv[name] = env[name];
   }
   if (env.STAGING_DB_PASSWORD) childEnv.PGPASSWORD = env.STAGING_DB_PASSWORD;
 
-  const wrappedSql = `BEGIN TRANSACTION READ ONLY; SET LOCAL statement_timeout = '15s'; ${sql} ROLLBACK;`;
+  const wrappedSql = `BEGIN TRANSACTION READ ONLY; SET LOCAL statement_timeout = '15s'; SET LOCAL row_security = off; ${sql} ROLLBACK;`;
   const result = spawnSyncImpl(psqlBin, [
     "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
     "-h", STAGING_DB_HOST, "-p", "5432",
@@ -125,7 +127,7 @@ function readOnlyQuery(sql, { env, spawnSyncImpl, psqlBin }) {
   ], { encoding: "utf8", env: childEnv, timeout: 20000, maxBuffer: 1024 * 1024 });
 
   if (result.error || result.status !== 0) {
-    throw new Error(`Read-only staging database query failed (psql exit ${result.status ?? "unknown"}).`);
+    throw new Error(`Read-only staging database query failed (psql exit ${result.status ?? "unknown"}). Check psql, IPv6/direct-host connectivity, trusted CA/hostname, privileges, and whether RLS prevents an unfiltered read.`);
   }
   try {
     return JSON.parse(result.stdout.trim());
@@ -159,6 +161,7 @@ export async function verifyStagingCheckout({
   }
   if (!env.STAGING_DB_USER) throw new Error("Set STAGING_DB_USER to the authorized staging database role.");
   if (!env.SUPABASE_ACCESS_TOKEN) throw new Error("Set SUPABASE_ACCESS_TOKEN locally for read-only function inventory.");
+  if (!env.PGSSLROOTCERT) throw new Error("Set PGSSLROOTCERT to the trusted staging database CA certificate file.");
 
   const psqlBin = env.PSQL_BIN || "psql";
   const database = readOnlyQuery(CATALOG_QUERY, { env, spawnSyncImpl, psqlBin });
@@ -200,13 +203,15 @@ export async function verifyStagingCheckout({
   const deployed = new Set(edgeFunctions.map(fn => fn.name));
   const missingEdgeFunctions = REQUIRED_EDGE_FUNCTIONS.filter(name => !deployed.has(name));
 
-  let liveCheckoutEnabled = null;
-  if (relations["public.live_checkout_gate"]?.exists === true) {
-    liveCheckoutEnabled = readOnlyQuery(
-      "SELECT coalesce(bool_or(enabled), false)::text FROM public.live_checkout_gate;",
+  const readGate = name => relations[`public.${name}`]?.exists === true
+    ? readOnlyQuery(
+      `SELECT jsonb_build_object('count', count(*), 'enabled', bool_or(enabled))::text FROM public.${name};`,
       { env, spawnSyncImpl, psqlBin },
-    );
-  }
+    )
+    : null;
+  const checkoutGate = readGate("live_checkout_gate");
+  const accountGate = readGate("storefront_customer_account_gate");
+  const gateClosed = gate => gate?.count === 1 && gate.enabled === false;
   const activeStagingPolicies = relations["store_internal.staging_policy_versions"]?.exists === true
     ? readOnlyQuery(
       "SELECT coalesce(jsonb_agg(version ORDER BY version), '[]'::jsonb)::text FROM store_internal.staging_policy_versions WHERE active;",
@@ -231,14 +236,16 @@ export async function verifyStagingCheckout({
     missing_functions: missingFunctions,
     edge_functions: edgeFunctions,
     missing_edge_functions: missingEdgeFunctions,
-    live_checkout_enabled: liveCheckoutEnabled,
+    live_checkout_gate: checkoutGate,
+    storefront_customer_account_gate: accountGate,
+    supabase_auth_signup: "unverified",
     active_staging_policy_versions: activeStagingPolicies,
     expected_staging_policy_active: expectedPolicyActive,
   };
 
   log(result);
   if (missingRelations.length || missingRls.length || missingFunctions.length || missingEdgeFunctions.length ||
-      liveCheckoutEnabled === true || !expectedPolicyActive) {
+      !gateClosed(checkoutGate) || !gateClosed(accountGate) || !expectedPolicyActive) {
     throw new Error("Staging checkout verification found missing or unsafe prerequisites.");
   }
   return result;
@@ -249,7 +256,7 @@ async function main() {
     const result = await verifyStagingCheckout({ log: report => {
       console.log(JSON.stringify(report, null, 2));
     } });
-    console.log("PASS read-only staging checkout schema and Edge Function inventory.");
+    console.log("PASS read-only staging schema, database gates, and Edge Function inventory; Supabase Auth signup remains unverified.");
     return result;
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Staging verification failed.");
