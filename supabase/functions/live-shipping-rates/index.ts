@@ -29,7 +29,7 @@ if(!token.startsWith(test?"shippo_test_":"shippo_live_"))return out({error:"Ship
  const products=await read("products?active=eq.true&out_of_stock=eq.false&select=sku,name,category,description,price,stock_quantity,packed_weight_oz,box_length_in,box_width_in,box_height_in,bagged_weight_oz");
  const inventory=await read("shared_inventory?sku=eq.joint-protectors&select=stock_quantity");const stock=inventory[0]?.stock_quantity;
  if(!Number.isSafeInteger(stock))return out({error:"Inventory unavailable"},503);
- const items:any[]=[];const seen=new Set();let pieces=0,jointSubtotal=0,otherSubtotal=0;
+ const items:any[]=[];const seen=new Set();let pieces=0,subtotal=0;
  for(const item of requested){
   if(typeof item?.sku!=="string"||seen.has(item.sku)||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>100000)return out({error:"Invalid cart quantity"},400);
   seen.add(item.sku);const p=products.find((x:any)=>x.sku===item.sku);if(!p)return out({error:"Product unavailable"},409);
@@ -38,15 +38,12 @@ if(!token.startsWith(test?"shippo_test_":"shippo_live_"))return out({error:"Ship
   const bulk=joint&&(/^jp-500$/i.test(p.sku)?500:/minimum purchase of 1000/i.test(p.name)?1000:0);
   const pack=bulk||(joint&&match?Number(match[1]):0);
   if(joint&&!pack)return out({error:"Custom quote item cannot be checked out"},400);
-  const cents=bulk?bulk*(bulk===1000?9:10):Math.round(Number(p.price)*100);
+  const cents=Math.round(Number(p.price)*100);
   if(!Number.isSafeInteger(cents)||cents<=0||(!pack&&item.quantity>p.stock_quantity))return out({error:"Invalid price or insufficient stock"},409);
-  const q=item.quantity;pieces+=pack*q;if(pack)jointSubtotal+=cents*q;else otherSubtotal+=cents*q;
+  const q=item.quantity;pieces+=pack*q;subtotal+=cents*q;
   items.push({sku:p.sku,name:bulk?bulk+"-piece bulk joint protectors":p.name,quantity:q,pieces_per_pack:pack,unit_cents:cents});
  }
  if(pieces>stock)return out({error:"Not enough protectors in shared stock"},409);
- const rate=pieces>=1000?9:pieces>=500?10:0;
- const savings=rate?Math.max(0,jointSubtotal-pieces*rate):0;
- const subtotal=jointSubtotal+otherSubtotal-savings;
  if(!Number.isSafeInteger(subtotal)||subtotal<50||subtotal>99999999)return out({error:"Cart total outside limits"},400);
 
 const fingerprint=JSON.stringify(items.map(i=>[i.sku,i.quantity,i.pieces_per_pack,i.unit_cents]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
@@ -79,6 +76,6 @@ const publicRates=rates.map(({carrier,service,cents,rate_id})=>({carrier,service
 if(test)return out({test:true,parcels,rates:publicRates});
 const parcel={parcels};
 const id=crypto.randomUUID();const save=await fetch(base+"/rest/v1/live_shipping_quotes",{method:"POST",headers:h,body:JSON.stringify({id,cart_fingerprint:fingerprint,address,package:parcel,rates})});if(!save.ok)return out({error:"Could not save shipping quote"},503);
-return out({quote_id:id,rates:publicRates,parcel_count:parcels.length});
+return out({quote_id:id,rates:publicRates,parcel_count:parcels.length,items:items.map(({sku,quantity,unit_cents})=>({sku,quantity,unit_cents}))});
 }catch{console.error("Live shipping rate request failed");return out({error:"Shipping rates unavailable"},503);}
 });
