@@ -53,7 +53,7 @@ Deno.serve(async req=>{
  const products=await read("products?active=eq.true&out_of_stock=eq.false&select=sku,name,category,description,price,stock_quantity");
  const inventory=await read("sandbox_inventory?select=sku,stock_quantity");const stock=inventory.find((x:any)=>x.sku==="joint-protectors")?.stock_quantity;
  if(!Number.isSafeInteger(stock))return out({error:"Inventory unavailable"},503);
- const items:any[]=[];const seen=new Set();let pieces=0,jointSubtotal=0,otherSubtotal=0;
+ const items:any[]=[];const seen=new Set();let pieces=0,subtotal=0;
  for(const item of requested){
   if(typeof item?.sku!=="string"||seen.has(item.sku)||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>100000)return out({error:"Invalid cart quantity"},400);
   seen.add(item.sku);const p=products.find((x:any)=>x.sku===item.sku);if(!p)return out({error:"Product unavailable"},409);
@@ -62,15 +62,12 @@ Deno.serve(async req=>{
   const bulk=joint&&(/^jp-500$/i.test(p.sku)?500:/minimum purchase of 1000/i.test(p.name)?1000:0);
   const pack=bulk||(joint&&match?Number(match[1]):0);
   if(joint&&!pack)return out({error:"Custom quote item cannot be checked out"},400);
-  const cents=bulk?bulk*(bulk===1000?9:10):Math.round(Number(p.price)*100);
+  const cents=Math.round(Number(p.price)*100);
   if(!Number.isSafeInteger(cents)||cents<=0||(!pack&&item.quantity>(inventory.find((x:any)=>x.sku===p.sku)?.stock_quantity??0)))return out({error:"Invalid price or insufficient stock"},409);
-  const q=item.quantity;pieces+=pack*q;if(pack)jointSubtotal+=cents*q;else otherSubtotal+=cents*q;
+  const q=item.quantity;pieces+=pack*q;subtotal+=cents*q;
   items.push({sku:p.sku,name:bulk?bulk+"-piece bulk joint protectors":p.name,quantity:q,pieces_per_pack:pack,unit_cents:cents});
  }
  if(pieces>stock)return out({error:"Not enough protectors in shared stock"},409);
- const rate=pieces>=1000?9:pieces>=500?10:0;
- const savings=rate?Math.max(0,jointSubtotal-pieces*rate):0;
- const subtotal=jointSubtotal+otherSubtotal-savings;
  if(!Number.isSafeInteger(subtotal)||subtotal<50||subtotal>99999999)return out({error:"Cart total outside test limits"},400);
  let shipping=0,shippingService=null,shippingQuote=null;
  if(input.shipping){const q=input.shipping;if(typeof q.quote_id!=="string"||!/^[0-9a-f-]{36}$/i.test(q.quote_id)||typeof q.rate_id!=="string")return out({error:"Invalid shipping selection"},400);const qr=(await read("sandbox_shipping_quotes?id=eq."+q.quote_id+"&select=*"))[0];if(!qr||Date.now()-Date.parse(qr.created_at)>1800000)return out({error:"Shipping quote expired; get new rates"},409);const chosen=qr.rates.find((x:any)=>x.rate_id===q.rate_id);if(!chosen)return out({error:"Shipping rate unavailable"},409);shipping=Math.round(Number(chosen.amount)*100);if(!Number.isSafeInteger(shipping)||shipping<0||shipping>1000000)return out({error:"Invalid shipping amount"},409);shippingService=chosen.carrier+" "+chosen.service;shippingQuote={...qr.package,rate_id:chosen.rate_id};}
@@ -82,8 +79,7 @@ Deno.serve(async req=>{
  form.set("automatic_tax[enabled]","true");if(shippingService)form.set("shipping_options[0][shipping_rate_data][tax_behavior]","exclusive");
  let n=0;
  const line=(name:string,cents:number,q:number)=>{const k="line_items["+n+++"]";form.set(k+"[price_data][currency]","usd");form.set(k+"[price_data][tax_behavior]","exclusive");form.set(k+"[price_data][unit_amount]",String(cents));form.set(k+"[price_data][product_data][name]","TEST ONLY - "+name);form.set(k+"[quantity]",String(q));};
- if(pieces&&rate)line(pieces+" joint protectors (bulk pricing)",jointSubtotal-savings,1);
- for(const item of items)if(!item.pieces_per_pack||!rate)line(item.name,item.unit_cents,item.quantity);
+ for(const item of items)line(item.name,item.unit_cents,item.quantity);
  const sr=await fetch("https://api.stripe.com/v1/checkout/sessions",{method:"POST",headers:{Authorization:"Bearer "+stripe,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":id},body:form.toString()});
  const session=await sr.json();if(!sr.ok||session.livemode!==false||session.amount_subtotal!==subtotal||(session.total_details?.amount_shipping??0)!==shipping||session.automatic_tax?.enabled!==true||typeof session.url!=="string"||!session.url.startsWith("https://checkout.stripe.com/")){console.error("Sandbox checkout failed",sr.status,session.error?.code,session.error?.param);return out({error:"Stripe rejected test checkout ("+sr.status+")"},502);}
  const patch=await fetch(base+"/rest/v1/sandbox_orders?id=eq."+id,{method:"PATCH",headers:dbHeaders,body:JSON.stringify({stripe_session_id:session.id})});if(!patch.ok)return out({error:"Could not save checkout session"},502);
