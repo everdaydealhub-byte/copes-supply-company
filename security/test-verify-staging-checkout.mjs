@@ -22,8 +22,10 @@ function makeDatabase({
   checkoutGate = { count: 1, enabled: false },
   accountGate = { count: 1, enabled: false },
   policyActive = true,
+  activePolicies = policyActive ? ["2026-12-21.prelaunch-v1"] : [],
   missingRelation = null,
   rlsError = false,
+  restrictedRole = true,
 } = {}) {
   const relations = Object.fromEntries(REQUIRED_RELATIONS.map(([schema, name, rlsRequired]) => [
     `${schema}.${name}`,
@@ -35,6 +37,7 @@ function makeDatabase({
   ]));
   return {
     read_only: true,
+    role_attributes_safe: restrictedRole,
     relations,
     functions: REQUIRED_FUNCTIONS.map(([schema, name, arguments_, securityDefiner]) => ({
       schema,
@@ -49,11 +52,14 @@ function makeDatabase({
     checkoutGate,
     accountGate,
     policyActive,
+    activePolicies,
     rlsError,
   };
 }
 
-function makeDependencies(database, edgeFunctionNames = REQUIRED_EDGE_FUNCTIONS) {
+function makeDependencies(database, edgeFunctions = REQUIRED_EDGE_FUNCTIONS.map(slug => ({
+  slug, version: 7, status: "ACTIVE", verify_jwt: slug !== "staging-stripe-webhook",
+}))) {
   const psqlCalls = [];
   const requests = [];
   const spawnSyncImpl = (binary, args, options) => {
@@ -65,15 +71,14 @@ function makeDependencies(database, edgeFunctionNames = REQUIRED_EDGE_FUNCTIONS)
     let stdout;
     if (sql.includes("WITH expected_relations")) stdout = JSON.stringify({
       read_only: true,
+      role_attributes_safe: database.role_attributes_safe,
       relations: database.relations,
       functions: database.functions,
       checkout_attempt_functions: database.checkout_attempt_functions,
     });
     else if (sql.includes("FROM public.live_checkout_gate")) stdout = JSON.stringify(database.checkoutGate);
     else if (sql.includes("FROM public.storefront_customer_account_gate")) stdout = JSON.stringify(database.accountGate);
-    else if (sql.includes("jsonb_agg(version")) stdout = JSON.stringify(
-      database.policyActive ? ["2026-12-21.prelaunch-v1"] : [],
-    );
+    else if (sql.includes("jsonb_agg(version")) stdout = JSON.stringify(database.activePolicies);
     else throw new Error("Unexpected SQL query in verification test.");
     return { status: 0, stdout, stderr: "" };
   };
@@ -82,7 +87,7 @@ function makeDependencies(database, edgeFunctionNames = REQUIRED_EDGE_FUNCTIONS)
     return {
       ok: true,
       status: 200,
-      json: async () => edgeFunctionNames.map(slug => ({ slug, version: 7, verify_jwt: true })),
+      json: async () => edgeFunctions,
     };
   };
   return { psqlCalls, requests, spawnSyncImpl, fetchImpl };
@@ -91,20 +96,26 @@ function makeDependencies(database, edgeFunctionNames = REQUIRED_EDGE_FUNCTIONS)
 const db = makeDatabase();
 const deps = makeDependencies(db);
 let logged;
-const report = await verifyStagingCheckout({
+await assert.rejects(verifyStagingCheckout({
   env: credentials,
   spawnSyncImpl: deps.spawnSyncImpl,
   fetchImpl: deps.fetchImpl,
   log: value => { logged = value; },
-});
+}), /incomplete: role privileges, RLS policy adequacy, and Edge Function authentication/);
 
+const report = logged;
 assert.equal(report.read_only, true);
+assert.equal(report.role_attributes_safe, true);
+assert.equal(report.role_privileges, "unverified");
+assert.equal(report.rls_policy_adequacy, "unverified");
+assert.equal(report.edge_authentication_adequacy, "unverified");
 assert.deepEqual(report.checkout_attempt_tables, { public: false, store_internal: false });
 assert.deepEqual(report.checkout_attempt_functions, []);
 assert.equal(report.expected_staging_policy_active, true);
 assert.deepEqual(report.missing_relations, []);
 assert.deepEqual(report.missing_functions, []);
 assert.deepEqual(report.missing_edge_functions, []);
+assert.deepEqual(report.unexpected_edge_functions, []);
 assert.equal(logged, report);
 assert.deepEqual(report.live_checkout_gate, { count: 1, enabled: false });
 assert.deepEqual(report.storefront_customer_account_gate, { count: 1, enabled: false });
@@ -185,7 +196,9 @@ await assert.rejects(
   /missing or unsafe prerequisites/,
 );
 
-const incompleteEdgeDeps = makeDependencies(makeDatabase(), REQUIRED_EDGE_FUNCTIONS.slice(1));
+const incompleteEdgeDeps = makeDependencies(makeDatabase(), REQUIRED_EDGE_FUNCTIONS.slice(1).map(slug => ({
+  slug, status: "ACTIVE", verify_jwt: slug !== "staging-stripe-webhook",
+})));
 await assert.rejects(
   verifyStagingCheckout({
     env: credentials,
@@ -194,6 +207,33 @@ await assert.rejects(
   }),
   /missing or unsafe prerequisites/,
 );
+
+for (const unsafeEdge of [
+  { slug: "staging-stripe-webhook", status: "ACTIVE", verify_jwt: true },
+  { slug: "staging-stripe-webhook", status: "REMOVED", verify_jwt: false },
+  { slug: "staging-stripe-webhook", status: "ACTIVE", verify_jwt: null },
+]) {
+  const validOtherEdges = REQUIRED_EDGE_FUNCTIONS
+    .filter(slug => slug !== unsafeEdge.slug)
+    .map(slug => ({ slug, status: "ACTIVE", verify_jwt: true }));
+  const unsafeEdgeDeps = makeDependencies(makeDatabase(), [...validOtherEdges, unsafeEdge]);
+  let edgeReport;
+  await assert.rejects(verifyStagingCheckout({
+    env: credentials, spawnSyncImpl: unsafeEdgeDeps.spawnSyncImpl, fetchImpl: unsafeEdgeDeps.fetchImpl,
+    log: value => { edgeReport = value; },
+  }), /missing or unsafe prerequisites/);
+  assert.ok(edgeReport.unexpected_edge_functions.includes(unsafeEdge.slug));
+}
+
+for (const restrictedRole of [false, null]) {
+  const roleDeps = makeDependencies(makeDatabase({ restrictedRole }));
+  await assert.rejects(verifyStagingCheckout({
+    env: credentials, spawnSyncImpl: roleDeps.spawnSyncImpl, fetchImpl: roleDeps.fetchImpl,
+  }), /role attributes or memberships are unsafe/);
+  assert.equal(roleDeps.requests.length, 0);
+}
+assert.match(deps.psqlCalls[0].args.at(-1), /rolsuper OR r\.rolbypassrls/);
+assert.match(deps.psqlCalls[0].args.at(-1), /pg_auth_members/);
 
 const incompatibleFunctionDatabase = makeDatabase();
 incompatibleFunctionDatabase.functions[0].arguments = "uuid, text";
@@ -213,6 +253,16 @@ await assert.rejects(
   /missing or unsafe prerequisites/,
 );
 
+const multiplePolicyDeps = makeDependencies(makeDatabase({
+  activePolicies: ["2026-12-21.prelaunch-v1", "another-version"],
+}));
+let multiplePolicyReport;
+await assert.rejects(verifyStagingCheckout({
+  env: credentials, spawnSyncImpl: multiplePolicyDeps.spawnSyncImpl,
+  fetchImpl: multiplePolicyDeps.fetchImpl, log: value => { multiplePolicyReport = value; },
+}), /missing or unsafe prerequisites/);
+assert.equal(multiplePolicyReport.expected_staging_policy_active, false);
+
 await assert.rejects(
   verifyStagingCheckout({ env: {}, fetchImpl: async () => { throw new Error("Must not call network"); } }),
   /Set STAGING_PROJECT_REF/,
@@ -223,4 +273,4 @@ await assert.rejects(
   /PGSSLROOTCERT/,
 );
 
-console.log("PASS read-only staging verifier: TLS identity, RLS fail-closed, exact function types, both database gates, active policy, and GET-only Edge Function inventory.");
+console.log("PASS read-only staging verifier fixtures: role, edge status, policy uniqueness and incomplete RLS/auth review fail closed.");

@@ -59,6 +59,16 @@ WITH expected_relations(schema_name, relation_name) AS (
 )
 SELECT jsonb_build_object(
   'read_only', current_setting('transaction_read_only') = 'on',
+  'role_attributes_safe', coalesce((
+    SELECT NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication)
+      AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN expected_relations e ON e.schema_name = n.nspname AND e.relation_name = c.relname
+        WHERE c.relowner = r.oid
+      )
+    FROM pg_roles r WHERE r.rolname = current_user
+  ), false),
   'relations', coalesce((
     SELECT jsonb_object_agg(
       format('%s.%s', e.schema_name, e.relation_name),
@@ -146,6 +156,7 @@ function normalizeEdgeFunctions(payload) {
   return functions.map(fn => ({
     name: normalizeFunctionName(fn),
     version: fn.version ?? fn.version_number ?? null,
+    status: fn.status ?? null,
     verify_jwt: typeof fn.verify_jwt === "boolean" ? fn.verify_jwt : null,
   })).filter(fn => fn.name);
 }
@@ -166,6 +177,7 @@ export async function verifyStagingCheckout({
   const psqlBin = env.PSQL_BIN || "psql";
   const database = readOnlyQuery(CATALOG_QUERY, { env, spawnSyncImpl, psqlBin });
   if (database.read_only !== true) throw new Error("Database query did not run in a read-only transaction.");
+  if (database.role_attributes_safe !== true) throw new Error("Staging database role attributes or memberships are unsafe.");
 
   const relations = database.relations || {};
   const missingRelations = REQUIRED_RELATIONS
@@ -202,6 +214,14 @@ export async function verifyStagingCheckout({
   const edgeFunctions = normalizeEdgeFunctions(await functionResponse.json());
   const deployed = new Set(edgeFunctions.map(fn => fn.name));
   const missingEdgeFunctions = REQUIRED_EDGE_FUNCTIONS.filter(name => !deployed.has(name));
+  const unexpectedEdgeFunctions = REQUIRED_EDGE_FUNCTIONS.filter(name => {
+    const matches = edgeFunctions.filter(fn => fn.name === name);
+    if (matches.length !== 1 || matches[0].status !== "ACTIVE") return true;
+    // Stripe authenticates the webhook with its signature, not a Supabase JWT.
+    if (name === "staging-stripe-webhook") return matches[0].verify_jwt !== false;
+    // Private functions support non-JWT secret keys; their gateway setting needs review.
+    return typeof matches[0].verify_jwt !== "boolean";
+  });
 
   const readGate = name => relations[`public.${name}`]?.exists === true
     ? readOnlyQuery(
@@ -219,14 +239,17 @@ export async function verifyStagingCheckout({
     )
     : [];
   const expectedPolicyActive = Array.isArray(activeStagingPolicies) &&
-    activeStagingPolicies.includes("2026-12-21.prelaunch-v1");
+    activeStagingPolicies.length === 1 && activeStagingPolicies[0] === "2026-12-21.prelaunch-v1";
 
   const result = {
     project_ref: STAGING_PROJECT_REF,
     read_only: true,
+    role_attributes_safe: database.role_attributes_safe,
+    role_privileges: "unverified",
     relations,
     missing_relations: missingRelations,
     missing_rls: missingRls,
+    rls_policy_adequacy: "unverified",
     checkout_attempt_tables: {
       public: relations["public.staging_checkout_attempts"]?.exists === true,
       store_internal: relations["store_internal.staging_checkout_attempts"]?.exists === true,
@@ -236,6 +259,8 @@ export async function verifyStagingCheckout({
     missing_functions: missingFunctions,
     edge_functions: edgeFunctions,
     missing_edge_functions: missingEdgeFunctions,
+    unexpected_edge_functions: unexpectedEdgeFunctions,
+    edge_authentication_adequacy: "unverified",
     live_checkout_gate: checkoutGate,
     storefront_customer_account_gate: accountGate,
     supabase_auth_signup: "unverified",
@@ -244,20 +269,18 @@ export async function verifyStagingCheckout({
   };
 
   log(result);
-  if (missingRelations.length || missingRls.length || missingFunctions.length || missingEdgeFunctions.length ||
+  if (missingRelations.length || missingRls.length || missingFunctions.length || missingEdgeFunctions.length || unexpectedEdgeFunctions.length ||
       !gateClosed(checkoutGate) || !gateClosed(accountGate) || !expectedPolicyActive) {
     throw new Error("Staging checkout verification found missing or unsafe prerequisites.");
   }
-  return result;
+  throw new Error("Staging checkout verification incomplete: role privileges, RLS policy adequacy, and Edge Function authentication require review.");
 }
 
 async function main() {
   try {
-    const result = await verifyStagingCheckout({ log: report => {
+    await verifyStagingCheckout({ log: report => {
       console.log(JSON.stringify(report, null, 2));
     } });
-    console.log("PASS read-only staging schema, database gates, and Edge Function inventory; Supabase Auth signup remains unverified.");
-    return result;
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Staging verification failed.");
     process.exitCode = 1;
