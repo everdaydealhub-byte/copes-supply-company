@@ -24,10 +24,10 @@ jobs:
     environment:
       name: staging-readonly
     steps:
-      - name: Check out staging verifier
+      - name: Check out pinned staging verifier
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: staging/preview
+          ref: 481bbfedbafa614150c62bac832e029fc4da8fef
           path: verification-source
           persist-credentials: false
 
@@ -40,6 +40,14 @@ jobs:
           psql --version
           node --version
 
+      - name: Write trusted staging database CA
+        env:
+          STAGING_DB_CA_CERT: ${{ secrets.STAGING_DB_CA_CERT }}
+        run: |
+          test -n "$STAGING_DB_CA_CERT" || { echo "Missing staging database CA certificate"; exit 1; }
+          umask 077
+          printf '%s\n' "$STAGING_DB_CA_CERT" > "$RUNNER_TEMP/staging-ca.crt"
+
       - name: Run read-only staging verification
         working-directory: verification-source
         env:
@@ -47,4 +55,5 @@ jobs:
           STAGING_DB_USER: ${{ secrets.STAGING_DB_USER }}
           STAGING_DB_PASSWORD: ${{ secrets.STAGING_DB_PASSWORD }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PGSSLROOTCERT: ${{ runner.temp }}/staging-ca.crt
         run: node security/verify-staging-checkout.mjs
