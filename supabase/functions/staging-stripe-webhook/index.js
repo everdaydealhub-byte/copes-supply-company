@@ -27,12 +27,12 @@ export async function handle(req,env,fetcher=fetch){
   if(!["checkout.session.completed","checkout.session.expired"].includes(event.type))return reply(200,"Ignored unrelated event");
   const object=event.data?.object;
   if(object?.livemode!==false||!/^cs_test_[A-Za-z0-9_]+$/.test(object.id||""))return reply(400,"Test session required");
-  if(!["guest-test-v1","linked-test-v2"].includes(object.metadata?.staging_harness))return reply(200,"Ignored unrelated checkout");
+  if(!["guest-test-v1","linked-test-v2","mixed-test-v1"].includes(object.metadata?.staging_harness))return reply(200,"Ignored unrelated checkout");
   const r=await fetcher("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(object.id),{headers:{Authorization:"Bearer "+stripeKey},signal:AbortSignal.timeout(12000)});
   if(!r.ok)return reply(503,"Provider verification unavailable");
   const s=await r.json(),mode=s.metadata?.staging_harness;
   if(s.livemode!==false||s.id!==object.id||s.mode!=="payment"||s.currency!=="usd"||s.metadata?.policy_version!==object.metadata?.policy_version||s.metadata?.policy_version!==POLICY||mode!==object.metadata?.staging_harness||
-    !["en","es-MX"].includes(s.metadata?.policy_language)||!Number.isSafeInteger(s.amount_subtotal)||!Number.isSafeInteger(s.amount_total)||!Number.isSafeInteger(s.total_details?.amount_shipping)||s.total_details?.amount_tax!==0||s.total_details?.amount_discount!==0||s.amount_total!==s.amount_subtotal+s.total_details.amount_shipping)
+    !["en","es-MX"].includes(s.metadata?.policy_language)||!Number.isSafeInteger(s.amount_subtotal)||!Number.isSafeInteger(s.amount_total)||!Number.isSafeInteger(s.total_details?.amount_shipping)||!Number.isSafeInteger(s.total_details?.amount_tax)||s.total_details.amount_tax<0||s.total_details?.amount_discount!==0||mode!=="mixed-test-v1"&&s.total_details.amount_tax!==0||s.amount_total!==s.amount_subtotal+s.total_details.amount_shipping+s.total_details.amount_tax)
     return reply(409,"Session failed reconciliation");
   const outcome=event.type==="checkout.session.completed"?"paid":"expired";
   if(outcome==="paid"&&(s.status!=="complete"||s.payment_status!=="paid")||outcome==="expired"&&(s.status!=="expired"||s.payment_status!=="unpaid"))return reply(409,"Provider status mismatch");
@@ -42,10 +42,12 @@ export async function handle(req,env,fetcher=fetch){
    return reply(200,"Verified signed provider-only test event; no linked order");
   }
   const id=s.metadata?.staging_order_id;
-  if(mode!=="linked-test-v2"||!uuid(id)||id!==s.client_reference_id||id!==object.metadata?.staging_order_id)return reply(409,"Missing linked staging order");
+  if(!["linked-test-v2","mixed-test-v1"].includes(mode)||!uuid(id)||id!==s.client_reference_id||id!==object.metadata?.staging_order_id)return reply(409,"Missing linked staging order");
   const service=env("SUPABASE_SERVICE_ROLE_KEY")||"";
   if(!service)return reply(503,"Staging service configuration unavailable");
-  const db=await fetcher(STAGE+"/rest/v1/rpc/staging_test_apply_event",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({p_event:event.id,p_order:id,p_session:s.id,p_outcome:outcome,p_total:s.amount_total}),signal:AbortSignal.timeout(12000)});
+  const rpc=mode==="mixed-test-v1"?"staging_mixed_apply_event":"staging_test_apply_event";
+  const args=mode==="mixed-test-v1"?{p_event:event.id,p_order:id,p_session:s.id,p_outcome:outcome,p_subtotal:s.amount_subtotal,p_shipping:s.total_details.amount_shipping,p_tax:s.total_details.amount_tax}:{p_event:event.id,p_order:id,p_session:s.id,p_outcome:outcome,p_total:s.amount_total};
+  const db=await fetcher(STAGE+"/rest/v1/rpc/"+rpc,{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(args),signal:AbortSignal.timeout(12000)});
   if(!db.ok)return reply(503,"Staging lifecycle unavailable; retry required");
   const result=await db.json();if(![outcome,"duplicate","already settled"].includes(result))return reply(503,"Unexpected settlement state");
   if(outcome==="paid"&&s.metadata?.staging_auto_mail==="true"){

@@ -452,6 +452,13 @@ const db = window.supabase.createClient(
 
 const OWNER_ID =
     "a25a0b7b-49a6-4c0f-ab0b-0c1b415d34d4";
+const stagingOwnerAccess = location.hostname === "staging-preview.copes-supply-company.pages.dev";
+async function authorizedOwner(user) {
+    if (!user?.id) return false;
+    if (!stagingOwnerAccess) return user.id === OWNER_ID;
+    const { data, error } = await db.from("staging_customer_access").select("user_id").eq("user_id", user.id).maybeSingle();
+    return !error && data?.user_id === user.id;
+}
 
 const el = id => document.getElementById(id);
 el("liveStripeCheck").onclick=async()=>{const b=el("liveStripeCheck"),m=el("liveStripeCheckResult");b.disabled=true;m.textContent="Checking live Stripe connection without charging anyone…";try{const {data:{session}}=await db.auth.getSession();if(!session)throw Error("Sign in again.");const r=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/live-stripe-status",{method:"POST",headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9",Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},body:"{}"});const d=await r.json();if(!r.ok)throw Error(d.error||"Connection check failed");m.replaceChildren();for(const line of [d.stripe_status+(d.stripe_http?" (HTTP "+d.stripe_http+")":""),"Live webhook signing secret: "+(d.webhook_secret_saved?"Saved (delivery not verified)":"Missing"),"Public checkout: "+(d.checkout_enabled?"Gate enabled":"CLOSED"),"No payments created by this check."]){const p=document.createElement("p");p.textContent=line;m.append(p);}}catch(e){m.textContent=e.message;}finally{b.disabled=false;}};
@@ -546,7 +553,7 @@ async function openOwnerDashboard() {
 async function restoreOwnerSession(session) {
     if (recoveryInProgress || busy) return;
 
-    if (!session || session.user?.id !== OWNER_ID) {
+    if (!await authorizedOwner(session?.user)) {
         showLogin();
         return;
     }
@@ -558,7 +565,7 @@ async function restoreOwnerSession(session) {
         const { data: assurance, error: assuranceError } =
             await db.auth.mfa.getAuthenticatorAssuranceLevel();
         if (assuranceError) throw assuranceError;
-        if (userData.user?.id !== OWNER_ID || assurance.currentLevel !== "aal2") {
+        if (!await authorizedOwner(userData.user) || assurance.currentLevel !== "aal2") {
             await db.auth.signOut({ scope: "local" });
             showLogin();
             return;
@@ -593,7 +600,7 @@ el("loginForm").addEventListener("submit", async e => {
 
         if (error) throw error;
 
-        if (data.user.id !== OWNER_ID) {
+        if (!await authorizedOwner(data.user)) {
             await db.auth.signOut();
             throw new Error("Owner access only.");
         }

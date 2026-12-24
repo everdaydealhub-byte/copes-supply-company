@@ -82,10 +82,39 @@ Deno.serve(async req=>{
   // rate. Never buy a live label, substitute a service, or retry ambiguous POSTs.
   if(["test-linked-label","test-linked-label-status"].includes(input.action)){
    if(input.confirm_test_only!==true||!stripeReady()||!shippoReady()||typeof input.order_id!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(input.order_id)||typeof input.session_id!=="string"||!/^cs_test_[A-Za-z0-9_]+$/.test(input.session_id))return safeErr("Paid linked test order and explicit test-only confirmation required.");
-   const s=await stripe("checkout/sessions/"+encodeURIComponent(input.session_id)),m=s.metadata||{},amount=s.total_details?.amount_shipping;
-   if(s.id!==input.session_id||s.status!=="complete"||s.payment_status!=="paid"||s.currency!=="usd"||s.client_reference_id!==input.order_id||m.staging_harness!=="linked-test-v2"||m.staging_order_id!==input.order_id||m.policy_version!==POLICY||!Number.isSafeInteger(amount)||amount<1||s.amount_total!==s.amount_subtotal+amount)return safeErr("A matching paid linked test session is required.",409);
+   const s=await stripe("checkout/sessions/"+encodeURIComponent(input.session_id)),m=s.metadata||{},amount=s.total_details?.amount_shipping,tax=Number.isSafeInteger(s.total_details?.amount_tax)?s.total_details.amount_tax:0;
+   if(s.id!==input.session_id||s.status!=="complete"||s.payment_status!=="paid"||s.currency!=="usd"||s.client_reference_id!==input.order_id||!["linked-test-v2","mixed-test-v1"].includes(m.staging_harness)||m.staging_order_id!==input.order_id||m.policy_version!==POLICY||!Number.isSafeInteger(amount)||amount<1||tax<0||s.amount_total!==s.amount_subtotal+amount+tax)return safeErr("A matching paid linked test session is required.",409);
    const shipping=String(m.shipping_service||"");
    if(!/^(UPS|USPS) .+/.test(shipping))return safeErr("Unsupported paid shipping service.",409);
+   if(m.staging_harness==="mixed-test-v1"){
+    const plan=await mailRpc(service,"staging_mixed_label_plan",{p_order:input.order_id,p_session:s.id});
+    if(plan.shipping_service!==shipping||plan.shipping_cents!==amount||!Array.isArray(plan.parcel_rates)||plan.parcel_rates.length<1||plan.parcel_rates.length>8)return safeErr("Mixed-cart test label plan unavailable.",409);
+    const rateHeaders={Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"},labels=[];
+    for(let i=0;i<plan.parcel_rates.length;i++){
+     const part=plan.parcel_rates[i],metadata="COPE STAGING ORDER "+input.order_id+" PARCEL "+(i+1)+" - DO NOT MAIL";
+     if(!/^[a-f0-9]{32}$/i.test(part?.id||"")||!Number.isSafeInteger(part?.cents))return safeErr("Invalid mixed-cart test rate.",409);
+     const historyResponse=await fetch("https://api.goshippo.com/transactions/?results=100",{headers:rateHeaders,signal:AbortSignal.timeout(15000)});
+     if(!historyResponse.ok)return safeErr("Label history unavailable; do not buy test postage.",503);
+     const history=await historyResponse.json(),matches=(history.results||[]).filter(t=>t.metadata===metadata);
+     let label=matches.length===1&&matches[0].test===true&&matches[0].status==="SUCCESS"?matches[0]:null;
+     if(!label&&matches.length)return reply({test_only:true,requires_reconciliation:true,matching_transactions:matches.length},409);
+     if(!label&&input.action==="test-linked-label"){
+      const purchased=await fetch("https://api.goshippo.com/transactions/",{method:"POST",headers:rateHeaders,body:JSON.stringify({rate:part.id,label_file_type:"PDF_4x6",async:false,metadata}),signal:AbortSignal.timeout(25000)});
+      if(!purchased.ok)return safeErr("Mixed-cart label requires reconciliation; do not retry blindly.",502);label=await purchased.json();
+     }
+     if(!label&&input.action==="test-linked-label-status")continue;
+     if(label?.test!==true||label?.status!=="SUCCESS"||label.metadata!==metadata||typeof label.object_id!=="string"||typeof label.tracking_number!=="string"||typeof label.label_url!=="string"||new URL(label.label_url).protocol!=="https:")return reply({test_only:true,requires_reconciliation:true},502);
+     labels.push({transaction_id:label.object_id,tracking_number:label.tracking_number,label_url:label.label_url,rate_cents:part.cents});
+    }
+    if(input.action==="test-linked-label-status")return reply({test_only:true,labels,matching_transactions:labels.length});
+    const saved=await mailRpc(service,"staging_mixed_record_labels",{p_order:input.order_id,p_session:s.id,p_labels:labels,p_carrier:shipping.split(" ")[0]});
+    if(saved!==true)return safeErr("Labels exist; recording requires reconciliation.",409);
+    if(m.staging_auto_mail==="true"){
+     const queued=await mailRpc(service,"staging_auto_mail_record_label",{p_order:input.order_id,p_session:s.id,p_transaction:labels[0].transaction_id,p_carrier:shipping.split(" ")[0],p_tracking:labels[0].tracking_number});
+     if(queued!==true||!await dispatchMail(service,input.order_id))return safeErr("Labels exist; mail dispatch requires reconciliation.",503);
+    }
+    return reply({test_only:true,order_id:input.order_id,carrier:shipping.split(" ")[0],service:shipping,rate_cents:amount,labels,notice:"TEST LABELS — NOT FOR MAILING."});
+   }
    const metadata="COPE STAGING ORDER "+input.order_id+" - DO NOT MAIL";
    const headers={Authorization:"ShippoToken "+shippoKey(),"Content-Type":"application/json","SHIPPO-API-VERSION":"2018-02-08"};
    const result=async label=>{
@@ -126,7 +155,7 @@ Deno.serve(async req=>{
   if(input.action==="auto-mail-tracking-update"){
    if(input.confirm_test_only!==true||!stripeReady()||!shippoReady()||!["TRANSIT","DELIVERED"].includes(input.status)||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(input.order_id||"")||!/^cs_test_[A-Za-z0-9_]+$/.test(input.session_id||""))return safeErr("Explicit paid test order and tracking fixture required.");
    const s=await stripe("checkout/sessions/"+encodeURIComponent(input.session_id)),m=s.metadata||{};
-   if(s.id!==input.session_id||s.status!=="complete"||s.payment_status!=="paid"||s.client_reference_id!==input.order_id||m.staging_order_id!==input.order_id||m.staging_harness!=="linked-test-v2"||m.staging_auto_mail!=="true"||m.policy_version!==POLICY)return safeErr("Matching paid automatic-mail test order required.",409);
+   if(s.id!==input.session_id||s.status!=="complete"||s.payment_status!=="paid"||s.client_reference_id!==input.order_id||m.staging_order_id!==input.order_id||!["linked-test-v2","mixed-test-v1"].includes(m.staging_harness)||m.staging_auto_mail!=="true"||m.policy_version!==POLICY)return safeErr("Matching paid automatic-mail test order required.",409);
    const fixture="SHIPPO_"+input.status;
    const tr=await fetch("https://api.goshippo.com/tracks/shippo/"+fixture,{headers:{Authorization:"ShippoToken "+shippoKey(),"SHIPPO-API-VERSION":"2018-02-08"},signal:AbortSignal.timeout(12000)});
    if(!tr.ok)return safeErr("Shippo test tracking unavailable.",502);

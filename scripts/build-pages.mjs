@@ -89,10 +89,9 @@ const common=[
   "vendor/tsplib/web-bluetooth.js"
 ];
 const account=["account.html","customer-account-core.js","customer-account.css","customer-account.js"];
-const stageExclude=new Set(["admin.html","admin-bluetooth-labels.mjs","admin-catalog-order.js","admin-category-pictures.js","admin-shopping-feed.mjs","admin-store-operations.js","mobile-category-admin.mjs","owner-alerts.mjs","owner-language.js","owner-mfa.js"]);
-const stageExtra=["staging-controlled-checkout.js","staging-preview.js","staging-unavailable.html","_headers","_redirects","_routes.json","staging-assets/product-1.jpg","staging-assets/product-2.jpg"];
+const stageExtra=["staging-admin-checkout.js","staging-controlled-checkout.js","staging-preview.js","staging-unavailable.html","_headers","_redirects","_routes.json","staging-assets/product-1.jpg","staging-assets/product-2.jpg"];
 const productionFiles=[...common,...account.filter(f=>fs.existsSync(path.join(root,f)))];
-const files=mode==='production'?productionFiles:[...common.filter(f=>!stageExclude.has(f)),...account,...stageExtra];
+const files=mode==='production'?productionFiles:[...common,...account,...stageExtra];
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const index=read('index.html');
 if(mode==='staging'&&(!index.includes('bclnypsfhfmsgyoapjxt')||index.includes('qpaygnrzcwtrcbumfhvi')))throw Error('Wrong staging database');
@@ -107,7 +106,28 @@ for(const f of new Set(files)){
  const input=path.resolve(root,f), dest=path.resolve(target,f);
  if(!input.startsWith(root+path.sep)||!dest.startsWith(target+path.sep)||!fs.lstatSync(input).isFile()||fs.lstatSync(input).isSymbolicLink()||!fs.realpathSync(input).startsWith(root+path.sep))throw Error('Unsafe/missing file: '+f);
 }
-for(const f of new Set(files)){const dest=path.join(target,f);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.copyFileSync(path.join(root,f),dest);}
+for(const f of new Set(files)){
+ const dest=path.join(target,f);fs.mkdirSync(path.dirname(dest),{recursive:true});
+ let contents=fs.readFileSync(path.join(root,f));
+ if(mode==='staging'&&(/\.(?:html|m?js)$/.test(f))){
+  let text=contents.toString('utf8')
+   .replaceAll("https://qpaygnrzcwtrcbumfhvi.supabase.co","https://bclnypsfhfmsgyoapjxt.supabase.co")
+   .replaceAll("sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","sb_publishable_kvHjU96LE7FzquLXnT2qeQ_z4-B8HXA");
+  if(f==="admin.html")text=text.replace("</body>",'<script src="staging-admin-checkout.js?v=1"></script></body>');
+  contents=Buffer.from(text);
+ }
+ fs.writeFileSync(dest,contents);
+}
+if(mode==='staging'){
+ const redirects=read("_redirects").split(/\r?\n/).filter(line=>!/^\/(?:admin|admin\.html|owner|owner\.html)\s/.test(line)).join("\n");
+ fs.writeFileSync(path.join(target,"_redirects"),redirects+"\n");
+ const stagedFiles=[...new Set(files)].filter(f=>f!=="_redirects").map(f=>path.join(target,f));
+ for(const f of stagedFiles){
+  if(!/\.(?:html|m?js)$/.test(f))continue;
+  const text=fs.readFileSync(f,"utf8");
+  if(text.includes("qpaygnrzcwtrcbumfhvi")||text.includes("sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9"))throw Error("Production backend leaked into staging artifact: "+path.relative(target,f));
+ }
+}
 if(mode==='production'){
  fs.writeFileSync(path.join(target,'_headers'),"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Content-Security-Policy: object-src 'none'; base-uri 'self'; frame-ancestors 'none'\n/admin*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n/account*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n");
  // No Pages Functions: all payment/auth/fulfillment remains in Supabase.
