@@ -27,6 +27,13 @@ quote and service-role dependencies before considering it. Orders, storage, RPCs
 and Edge Functions still require separate owner authorization and review; the
 dashboard must remain excluded until the entire management surface is secured.
 
+`staging/sql/staging-owner-orders.REVIEW.sql` adds a read-only staging order RPC
+that requires the verified, invited staging owner with MFA; it does not grant
+direct table access or order mutation. Confirm deployed order columns and RPC
+name availability before any separately approved migration. The existing
+dashboard uses an image URL field, not a confirmed staging upload bucket; do
+not invent storage policies before the bucket and its callers are verified.
+
 ## Local changes
 
 The original recovery branch was `work/pr8-test-coverage-2026-12-23`.
