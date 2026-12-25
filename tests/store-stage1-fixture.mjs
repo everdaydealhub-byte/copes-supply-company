@@ -13,8 +13,8 @@ const rows=[
  ["jp-150","joint protectors 150 pack","joint protectors",17.99],
  ["jp-200","Joint Protectors 200 Pack","Joint Protectors",22.93],
  ["jp-300","Joint Protectors 300 Pack","Joint Protectors",29.99],
- ["jp-500","Bulk concrete joint protectors","joint protectors",.1],
- ["jp- Bulk - $0.9 each. Minimum 1000 pieces ($89.99","joint protectors - Minimum purchase of 1000 pieces","joint protectors",89.99],
+ ["jp-500","Bulk concrete joint protectors","joint protectors",52.13],
+ ["jp- Bulk - $0.9 each. Minimum 1000 pieces ($89.99","joint protectors - Minimum purchase of 1000 pieces","joint protectors",87.62],
  ["blade-test","chop saw blade","chop saw blade",9.99]
 ].map(([sku,name,category,price],i)=>({id:"product-"+i,sku,name,category,price,description:"Fixture description",image_url:"",active:true,out_of_stock:false}));
 const availability=Object.fromEntries(rows.map(r=>[r.id,true]));
@@ -34,7 +34,10 @@ try {
     return route.fulfill({status:404});
    }
    const endpoint=u.pathname.split("/").at(-1);let json=[];
-   if(endpoint==="products")json=rows;
+   if(endpoint==="products"){
+    const id=u.searchParams.get("id");
+    json=id?rows.filter(row=>id==="eq."+row.id):rows;
+   }
    if(endpoint==="storefront_inventory_status")json=availability;
    if(endpoint==="storefront_cart_available"){calls.push(route.request().postDataJSON());json=true;}
    if(endpoint==="storefront_category_appearance")json=[{mobile_trowel:true}];
@@ -73,24 +76,27 @@ try {
   assert.equal(await page.locator("#joint-catalog .joint-shared").count(),1);
   const select=page.locator("#joint-catalog select");
   assert.deepEqual(await select.locator("option").allTextContents(),["50","100","150","200","300","500","1,000"]);
-  await select.selectOption("jp-200");
-  assert.equal(await page.locator("#joint-catalog .cart-price").innerText(),"$22.93");
+  for(const product of rows.slice(0,7)){
+   await select.selectOption(product.sku);
+   assert.equal(await page.locator("#joint-catalog .cart-price").innerText(),new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(product.price));
+  }
   await select.selectOption("jp-500");
-  assert.equal(await page.locator("#joint-catalog .cart-price").innerText(),"$50.00");
-  await select.selectOption(rows[6].sku);
-  assert.equal(await page.locator("#joint-catalog .cart-price").innerText(),"$90.00");
-  await page.locator("#joint-catalog button").click();
+  await page.locator("#joint-catalog").getByRole("button",{name:"Add to Cart",exact:true}).click();
   await page.waitForFunction(()=>document.getElementById("cart-count").textContent==="1");
+  await select.selectOption(rows[6].sku);
+  await page.locator("#joint-catalog").getByRole("button",{name:"Add to Cart",exact:true}).click();
+  await page.waitForFunction(()=>document.getElementById("cart-count").textContent==="2");
   assert.ok(calls.some(c=>c.p_items.some(p=>p.sku===rows[6].sku&&p.quantity===1)));
   await page.locator("#store-nav-cart").click();
   await page.locator("#cart").waitFor();
-  assert.equal(await page.locator("#cart-pieces").innerText(),"1,000");
-  assert.equal(await page.locator("#cart-subtotal").innerText(),"$90.00");
+  assert.equal(await page.locator("#cart-pieces").innerText(),"1,500");
+  assert.equal(await page.locator("#cart-subtotal").innerText(),"$139.75");
   assert.equal(await page.locator("#live-checkout-button").isDisabled(),true);
   await page.locator("#store-back").click();
   await page.locator("#joint-protectors").waitFor();
   await page.locator("#joint-catalog a[data-store-product-link]").click();
   await page.locator("#productDetail").waitFor();
+  assert.equal(await page.locator("#pageTitle").innerText(),rows[6].name);
   await page.locator("#store-back").click();
   await page.locator("#joint-protectors").waitFor();
   await page.locator("#store-back").click();
@@ -103,6 +109,7 @@ try {
   await page.locator("#categories").waitFor();
   await page.goto(loc+"reviews.html?sku=jp-100");
   await page.locator("#productDetail").waitFor();
+  assert.equal(await page.locator("#pageTitle").innerText(),rows[1].name);
   await page.locator("#store-back").click();
   await page.waitForURL("**/index.html#joint-protectors");
   await page.locator("#joint-protectors").waitFor();
@@ -110,8 +117,8 @@ try {
   await page.locator("#categories").waitFor();
   await page.goto(loc+"?lang=es-MX#joint-protectors");
   await page.locator("#joint-protectors").waitFor();
-  assert.equal(await page.locator("#store-back").innerText(),"\nAtr�s");
-  assert.equal(await page.locator("#joint-catalog select").getAttribute("aria-label"),"Tama�o del paquete");
+  assert.equal(await page.locator("#store-back [data-back-label]").innerText(),"Atrás");
+  assert.equal(await page.locator("#joint-catalog select").getAttribute("aria-label"),"Tamaño del paquete");
   assert.equal(await page.locator("#store-nav").evaluate(n=>n.scrollWidth<=innerWidth),true);
   assert.deepEqual(errors,[]);
   console.log("PASS fixture",width,"navigation, direct product link, cart, policies, pack pricing, checkout lock and Spanish");
