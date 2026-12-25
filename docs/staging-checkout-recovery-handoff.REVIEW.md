@@ -19,6 +19,14 @@ existing staging policies, grants and privileged functions before any separately
 approved application; permissive privileged endpoints are not constrained by
 these product RLS policies.
 
+`staging/sql/staging-owner-inventory-shipping.REVIEW.sql` adds owner-and-MFA-only
+policies for shared inventory, product costs and shipping boxes, after their
+staging tables and the owner authorization function exist. It removes ordinary
+client grants on those tables, so compare deployed grants and all storefront,
+quote and service-role dependencies before considering it. Orders, storage, RPCs
+and Edge Functions still require separate owner authorization and review; the
+dashboard must remain excluded until the entire management surface is secured.
+
 ## Local changes
 
 The original recovery branch was `work/pr8-test-coverage-2026-12-23`.

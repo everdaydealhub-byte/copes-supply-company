@@ -14,6 +14,18 @@ grant usage on schema auth to authenticated;
 grant execute on function auth.jwt(), auth.uid() to authenticated;
 create table public.staging_customer_access(user_id uuid primary key references auth.users(id));
 create table public.products(id integer primary key, price integer not null, active boolean not null default true);
+create table public.shared_inventory(id integer primary key, value integer not null);
+create table public.product_costs(id integer primary key, value integer not null);
+create table public.shipping_boxes(id integer primary key, value integer not null);
+do $$
+declare t text;
+begin
+ foreach t in array array['shared_inventory','product_costs','shipping_boxes'] loop
+  execute format('alter table public.%I enable row level security',t);
+  execute format('create policy "Unrelated permissive policy" on public.%I for all to authenticated using (true) with check (true)',t);
+  execute format('insert into public.%I values (1,10)',t);
+ end loop;
+end $$;
 alter table public.products enable row level security;
 grant select on public.products to authenticated;
 create policy "Sample catalog visible" on public.products for select to authenticated using (active);
@@ -27,6 +39,7 @@ insert into public.staging_customer_access select id from auth.users;
 insert into public.products values (1,100,true);
 
 \ir ../staging/sql/staging-owner-products.REVIEW.sql
+\ir ../staging/sql/staging-owner-inventory-shipping.REVIEW.sql
 
 create function public.fixture_assert(condition boolean, message text) returns void language plpgsql as $$
 begin
@@ -52,6 +65,19 @@ begin
  get diagnostics n = row_count;
  return n=1;
 end $$;
+create function public.fixture_manage_table(t text) returns boolean language plpgsql as $$
+declare n integer;
+begin
+ execute format('update public.%I set value=11 where id=1',t);
+ get diagnostics n = row_count;
+ return n=1;
+end $$;
+create function public.fixture_read_table(t text) returns integer language plpgsql as $$
+declare n integer;
+begin
+ execute format('select count(*) from public.%I',t) into n;
+ return n;
+end $$;
 
 set role authenticated;
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2"}',false);
@@ -61,12 +87,15 @@ insert into store_internal.staging_owner_access(user_id) values ('10000000-0000-
 set role authenticated;
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","aal":"aal2"}',false);
 select public.fixture_assert(not public.staging_owner_authorized() and not public.fixture_update() and not public.fixture_insert(),'Invited tester received management access');
+select public.fixture_assert(public.fixture_read_table('shared_inventory')=0 and not public.fixture_manage_table('shared_inventory') and public.fixture_read_table('product_costs')=0 and not public.fixture_manage_table('product_costs') and public.fixture_read_table('shipping_boxes')=0 and not public.fixture_manage_table('shipping_boxes'),'Invited tester accessed private management data');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
 select public.fixture_assert(not public.staging_owner_authorized() and not public.fixture_update() and not public.fixture_insert(),'Owner without MFA received management access');
+select public.fixture_assert(public.fixture_read_table('shared_inventory')=0 and not public.fixture_manage_table('shipping_boxes'),'Owner without MFA accessed management data');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2","is_anonymous":true}',false);
 select public.fixture_assert(not public.staging_owner_authorized() and not public.fixture_update(),'Anonymous session received management access');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2"}',false);
 select public.fixture_assert(public.staging_owner_authorized() and public.fixture_update() and public.fixture_insert(),'Authorized owner could not manage products');
+select public.fixture_assert(public.fixture_read_table('shared_inventory')=1 and public.fixture_manage_table('shared_inventory') and public.fixture_manage_table('product_costs') and public.fixture_manage_table('shipping_boxes'),'Authorized owner could not manage inventory, costs or shipping boxes');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","aal":"aal2"}',false);
 select public.fixture_assert(not public.fixture_delete(),'Invited tester could delete a product');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2"}',false);
