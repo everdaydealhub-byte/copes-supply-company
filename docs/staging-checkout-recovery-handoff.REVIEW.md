@@ -5,6 +5,21 @@ Keep public checkout and registration disabled. Do not apply the SQL to producti
 
 ## Staging release candidate updates
 
+### Completed work on the existing release branch
+
+- `0ec9e1e87ee284df2a3082584dd19062843684a3` integrates owner-set package
+  pricing and staging product details.
+- `13e776aa84e6c9694ef529f6fd43ec06af225a5e` hardens checkout recovery
+  verification for every saved cart line and quantity.
+- `8a4fffd1661fc950c3a5d8fc83dc12277338bc9d` adds review-only owner-and-MFA
+  policies for staging product, inventory, product-cost and shipping-box access.
+- `2de3a7263ddd470ba7487eaff73cbc82f486c0b6` adds a review-only, read-only
+  staging order RPC requiring the explicitly authorized MFA owner.
+
+These are local source and test-fixture changes only. None of the candidate SQL
+was deployed. Production settings, data and code were not changed; public
+checkout and registration remain disabled.
+
 The release branch checks every saved line and quantity when reconciling a
 test session, but mixed-cart checkout creation and settlement are not yet
 integrated. The separate mixed-cart holds cannot safely coexist with the
@@ -33,6 +48,33 @@ direct table access or order mutation. Confirm deployed order columns and RPC
 name availability before any separately approved migration. The existing
 dashboard uses an image URL field, not a confirmed staging upload bucket; do
 not invent storage policies before the bucket and its callers are verified.
+
+### Missing contracts and unfinished dashboard scope
+
+- **Staging database:** the repository does not establish the deployed staging
+  definitions, migrations, grants or dependencies for all dashboard RPCs and
+  tables. In particular, owner access is only a review candidate; its mapping
+  still needs explicit authorized provisioning. Product/inventory/shipping
+  candidates depend on staging tables and existing storefront/service-role
+  permissions. The order RPC is read-only and assumes the staging order column
+  contract. No candidate migration has been applied.
+- **Storage:** no staging product-image bucket or upload/delete caller contract
+  is confirmed in the repository. Bucket name, object path convention, public
+  read behavior, upload/update/delete requirements and existing policies must
+  be identified before writing owner-only Storage policies.
+- **Dashboard operations:** the production-oriented `admin.html` still calls
+  production functions and includes multiple management operations. No
+  complete staging-specific map or owner-gated contract exists for order
+  mutation, fulfillment, quotes, alerts, catalog feeds, referrals, reviews,
+  notification tools or their Edge Functions/RPCs. The current review-only
+  policies do not authorize or secure those paths.
+- **Next development task:** inventory every dashboard action and its staging
+  table, RPC, Storage bucket or Edge Function; define a staging-only owner
+  contract that requires the explicit owner mapping, confirmed Auth identity
+  and AAL2 on every management entry point; then prepare review-only policies
+  and function guards for that verified inventory. Keep the staging dashboard
+  excluded until that coverage is complete. Do not copy production endpoints
+  or grant management access through the invited-tester allowlist.
 
 ## Local changes
 
