@@ -18,10 +18,30 @@ async function stripe(path,options={}){
 }
 function matchesLinkedSession(session,params,order){
  const metadata=session.metadata||{};
+ const indexes=new Set();
+ for(const [key] of params){
+  if(!key.startsWith("line_items["))continue;
+  const match=key.match(/^line_items\[(0|[1-9]\d*)\]\[(?:quantity|price_data\]\[(?:currency|unit_amount|tax_behavior|product_data\]\[name))\]$/);
+  if(!match||Number(match[1])>=40)return false;
+  indexes.add(Number(match[1]));
+ }
+ if(!indexes.size)return false;
+ let subtotal=0;
+ for(let i=0;i<indexes.size;i++){
+  if(!indexes.has(i))return false;
+  const prefix="line_items["+i+"]",amountKey=prefix+"[price_data][unit_amount]",quantityKey=prefix+"[quantity]",currencyKey=prefix+"[price_data][currency]";
+  if(params.getAll(amountKey).length!==1||params.getAll(quantityKey).length!==1||params.getAll(currencyKey).length!==1||params.get(currencyKey)!=="usd")return false;
+  const amount=params.get(amountKey),quantity=params.get(quantityKey);
+  if(!/^[1-9]\d*$/.test(amount)||!/^[1-9]\d*$/.test(quantity))return false;
+  subtotal+=Number(amount)*Number(quantity);
+  if(!Number.isSafeInteger(subtotal))return false;
+ }
+ const shippingKey="shipping_options[0][shipping_rate_data][fixed_amount][amount]";
+ const shipping=params.get(shippingKey);
+ if(params.getAll(shippingKey).length!==1||!/^[1-9]\d*$/.test(shipping)||!Number.isSafeInteger(Number(shipping))||!Number.isSafeInteger(subtotal+Number(shipping)))return false;
  return /^cs_test_[A-Za-z0-9_]+$/.test(session.id||"")&&session.client_reference_id===order&&session.currency==="usd"&&
   ["staging_harness","staging_order_id","policy_version","policy_language","shipping_service","staging_auto_mail","staging_paid_rate_id"].every(k=>(metadata[k]??null)===(params.get("metadata["+k+"]")??null))&&
-  session.amount_subtotal===Number(params.get("line_items[0][price_data][unit_amount]"))&&
-  session.amount_total===session.amount_subtotal+Number(params.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"));
+  session.amount_subtotal===subtotal&&session.amount_total===subtotal+Number(shipping);
 }
 function validLinkedUrl(session){
  if(typeof session.url!=="string")return false;

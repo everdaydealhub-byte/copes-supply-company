@@ -3,9 +3,25 @@
 **Status: NO-GO for deployment.** This document authorizes no remote operations.
 Keep public checkout and registration disabled. Do not apply the SQL to production.
 
+## Staging release candidate updates
+
+The release branch checks every saved line and quantity when reconciling a
+test session, but mixed-cart checkout creation and settlement are not yet
+integrated. The separate mixed-cart holds cannot safely coexist with the
+existing fenced stock and mail lifecycle until they share an atomic reservation
+and settlement contract.
+
+`staging/sql/staging-owner-products.REVIEW.sql` adds owner-and-MFA-only product
+write policies. Its owner mapping starts empty and must be provisioned by an
+authorized operator for the verified, invited staging owner. It does not cover
+other dashboard operations or bypass the staging dashboard exclusion. Compare
+existing staging policies, grants and privileged functions before any separately
+approved application; permissive privileged endpoints are not constrained by
+these product RLS policies.
+
 ## Local changes
 
-Branch: `work/pr8-test-coverage-2026-12-23`.
+The original recovery branch was `work/pr8-test-coverage-2026-12-23`.
 
 Recovery commit: `f11e437dfd03a79f684490a68a31f03b5608c55b`
 (`Fix staging checkout claim recovery artifact guards`), parent

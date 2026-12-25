@@ -165,6 +165,39 @@ test('a lost local attempt ID resolves to the existing server-side attempt',asyn
  assert.deepEqual(h.calls,{reserve:1,quote:1,create:1,bind:1});
 });
 
+test('recovery verifies every saved cart line and quantity',async()=>{
+ const h=harness();assert.equal((await h.send(ids[0])).status,200);
+ const a=h.attempts.get(ids[0]),session=h.sessions.get(a.session),params=new URLSearchParams(a.params);
+ params.set('line_items[0][quantity]','2');
+ params.set('line_items[1][price_data][currency]','usd');
+ params.set('line_items[1][price_data][unit_amount]','400');
+ params.set('line_items[1][price_data][product_data][name]','Second item');
+ params.set('line_items[1][quantity]','3');
+ a.params=params.toString();session.amount_subtotal=3798;session.amount_total=4454;
+ assert.equal((await h.send(ids[0])).status,200);
+ session.amount_subtotal=2598;session.amount_total=3254;
+ assert.equal((await h.send(ids[0])).status,409);
+ assert.deepEqual(h.calls,{reserve:1,quote:1,create:1,bind:1});
+});
+
+test('recovery rejects malformed saved cart amounts and line indexes',async()=>{
+ const h=harness();assert.equal((await h.send(ids[0])).status,200);
+ const a=h.attempts.get(ids[0]),original=a.params;
+ for(const [key,value] of [
+  ['line_items[0][quantity]','0'],
+  ['line_items[0][price_data][unit_amount]','1e3'],
+  ['line_items[2][quantity]','1'],
+  ['line_items[0][price]','price_unverified'],
+  ['line_items[0][price_data][unit_amount]','9007199254740992']
+ ]){
+  const params=new URLSearchParams(original);params.set(key,value);a.params=params.toString();
+  assert.equal((await h.send(ids[0])).status,409,key);
+ }
+ const duplicate=new URLSearchParams(original);duplicate.append('line_items[0][quantity]','1');a.params=duplicate.toString();
+ assert.equal((await h.send(ids[0])).status,409);
+ assert.deepEqual(h.calls,{reserve:1,quote:1,create:1,bind:1});
+});
+
 test('product lookup failure is retryable without an order, hold, or Stripe session',async()=>{
  const h=harness();h.setFailProduct(true);
  const failed=await h.send(ids[0]);assert.equal(failed.status,200);
