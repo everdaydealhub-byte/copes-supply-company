@@ -425,7 +425,7 @@ footer {
 <p class="subtitle">Concrete saw-cut joint protectors designed to help protect fresh concrete joint edges during finishing.</p>
 <div id="joint-catalog" class="grid"></div>
 <p id="joint-status" class="cart-notice" role="status">Loading inventory…</p>
-<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Automatic bulk pricing: 500–999 protectors at $0.10 each; 1,000 or more at $0.09 each. Combine packs in your cart to qualify. For special requests, use the custom quote form.</p><a class="button" href="#bulk-quote">Request Bulk Quote</a></div>
+<div class="about" style="margin-top:24px"><h3>Need 500 or more?</h3><p>Package prices are shown for each size. For special requests, use the custom quote form.</p><a class="button" href="#bulk-quote">Request Bulk Quote</a></div>
 </section>
 <section id="chop-saw-blades" class="category-products" hidden><a href="#categories" class="shop-link category-back">‹ Back to categories</a>
 <h2>Chop Saw Blades</h2>
@@ -439,7 +439,7 @@ footer {
 <div class="cart-panel">
 <div id="cart-items"></div>
 <div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span id="live-shipping-total">Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
-<p id="bulk-savings" role="status" class="cart-notice"></p>
+
 <p id="cart-message" role="status" class="cart-notice"></p>
 <div id="checkout-preparation" class="checkout-section">
 <div id="checkout-account-choice" hidden><label>Checkout option<select id="checkout-mode" class="quote-field"><option value="guest">Checkout as guest</option><option value="account" disabled>Checkout with my account</option></select></label><p id="checkout-account-help" class="cart-notice"></p></div>
@@ -555,7 +555,7 @@ footer {
 <section id="payment-security" class="store-policy" data-policy-view hidden><h2>Payment Security</h2><p>When checkout opens, payments will be handled by Stripe and shipping details will be shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p></section>
 <footer><div class="store-footer-links" aria-label="Store information"><a href="#contact">Contact Us</a><a href="#about">About Us</a><a href="#shipping">Shipping &amp; Delivery</a><a href="#returns">Returns &amp; Refunds</a><a href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="#payment-security">Payment Security</a><a href="#support">Customer Support</a></div><strong>COPE'S SUPPLY COMPANY</strong><p><span>Proudly Based in Tennessee, USA</span> · <span>&copy; 2026 Cope's Supply Company.</span></p></footer>
 
-<script src="store-language.js?v=policy-1"></script>
+<script src="store-language.js?v=owner-pricing-1"></script>
 <script>
 (() => {
  const nav=document.getElementById("store-nav");
@@ -651,7 +651,7 @@ async function updateCart(sku,quantity){
  finally{checkingCart=false;}
 }
 function node(tag,content,cls){const e=document.createElement(tag);if(content!==undefined)e.textContent=content;if(cls)e.className=cls;return e;}
-function bulkRate(pieces){return pieces>=1000?9:pieces>=500?10:0;}
+
 // Release switch: leave false until live Shippo quotes, packaging, tax, and payment recovery pass testing.
 const LIVE_STOREFRONT_READY=false;
 const checkoutBase="https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/";
@@ -689,6 +689,11 @@ function updatePolicyState(){
 policyAck.addEventListener("change",updatePolicyState);
 function invalidateShipping(){quoteGeneration++;shippingSelection=null;el("live-rate-results").replaceChildren();el("live-shipping-total").textContent=storeLanguage.t("Calculated at checkout");policyAck.checked=false;updatePolicyState();}
 function checkoutItems(){return Array.from(cart,([sku,quantity])=>({sku,quantity}));}
+function quoteMatchesCart(items){
+ if(!Array.isArray(items)||items.length!==cart.size)return false;
+ const seen=new Set();
+ return items.every(item=>{const product=catalog.get(item?.sku);if(!product||seen.has(item.sku)||item.quantity!==cart.get(item.sku)||item.unit_cents!==product.price)return false;seen.add(item.sku);return true;});
+}
 function checkoutAddress(){const d=new FormData(el("live-address-form"));return {name:String(d.get("name")||"").trim(),line1:String(d.get("line1")||"").trim(),line2:String(d.get("line2")||"").trim(),city:String(d.get("city")||"").trim(),state:String(d.get("state")||"").trim(),postal_code:String(d.get("postal_code")||"").trim(),country:"US"};}
 el("live-address-fields").disabled=!LIVE_STOREFRONT_READY;
 el("live-address-form").addEventListener("input",()=>{invalidateShipping();el("live-checkout-status").textContent="";});
@@ -702,6 +707,7 @@ el("live-address-form").addEventListener("submit",async e=>{
   const result=await response.json();if(generation!==quoteGeneration)return;
   if(!response.ok)throw Error(typeof result.error==="string"?result.error:storeLanguage.t("Shipping rates unavailable."));
   if(typeof result.quote_id!=="string"||!Array.isArray(result.rates))throw Error(storeLanguage.t("Invalid shipping response."));
+  if(!quoteMatchesCart(result.items))throw Error(storeLanguage.t("Prices changed. Refresh the page and review your cart before ordering."));
   const rates=result.rates.filter(r=>["UPS","USPS"].includes(r.carrier)&&typeof r.service==="string"&&typeof r.rate_id==="string"&&Number.isSafeInteger(r.cents)&&r.cents>=0);
   if(!rates.length)throw Error(storeLanguage.t("No available shipping service for this cart and address."));
   for(const r of rates){const label=node("label",undefined,"checkout-rate"),radio=node("input");radio.type="radio";radio.name="live-shipping-rate";radio.addEventListener("change",()=>{if(generation!==quoteGeneration||checkoutBusy)return;shippingSelection={quote_id:result.quote_id,rate_id:r.rate_id};el("live-shipping-total").textContent=money(r.cents);policyAck.checked=false;updatePolicyState();status.textContent=storeLanguage.t("Shipping selected")+(result.parcel_count>1?storeLanguage.t(" for ")+result.parcel_count+storeLanguage.t(" parcels"):"")+storeLanguage.t(". Sales tax is calculated at secure checkout.");});label.append(radio,node("span",r.carrier+" — "+r.service),node("strong",money(r.cents)));el("live-rate-results").append(label);}
@@ -737,18 +743,18 @@ function showCartToast(message){
  },3000);
 }
 function render(){invalidateShipping();
- const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,blades=0,units=0,jointSubtotal=0;
+ const root=el("cart-items");root.replaceChildren();let subtotal=0,pieces=0,blades=0,units=0;
  for(const [sku,q] of cart){
   const p=catalog.get(sku);if(!p||!validQty(q)||p.quote)continue;
-  subtotal+=p.price*q;if(p.pieces)jointSubtotal+=p.price*q;pieces+=p.pieces*q;blades+=p.blade?q:0;units+=q;
+  subtotal+=p.price*q;pieces+=p.pieces*q;blades+=p.blade?q:0;units+=q;
   const row=node("div",undefined,"cart-row");const label=node("strong",p.name);
   const input=node("input");input.type="number";input.min="1";input.max='100000';input.step="1";input.value=q;input.className="cart-input";input.setAttribute("aria-label",storeLanguage.t("Quantity of ")+p.name);
   input.onchange=async()=>{const n=Number(input.value);input.disabled=true;const result=validQty(n)?await updateCart(sku,n):"unavailable";if(result!=="ok"){input.value=q;el("cart-message").textContent=storeLanguage.t(result==="error"?"Inventory is temporarily unavailable. Please check back.":"Quantity exceeds available stock or is invalid.");}input.disabled=false;};
   const total=node("span",money(p.price*q));const remove=node("button",storeLanguage.t("Remove"),"cart-remove");remove.type="button";remove.setAttribute("aria-label",storeLanguage.t("Remove ")+p.name);remove.onclick=async()=>{if(checkingCart)return;checkingCart=true;remove.disabled=true;try{if(customerSaved){if(!customerReady)throw Error();await window.copeCustomer.setCartLine(customerAccount,sku,0);}cart.delete(sku);save();render();}catch{el("cart-message").textContent=storeLanguage.t("Could not save your cart. Try again.");remove.disabled=false;}finally{checkingCart=false;}};row.append(label,input,total,remove);root.append(row);
  }
  if(!units)root.append(node("p",storeLanguage.t("Your cart is empty.")));
- el("cart-count").textContent=units;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-blades").textContent=blades;const rate=bulkRate(pieces);const savings=rate?Math.max(0,jointSubtotal-pieces*rate):0;el("cart-subtotal").textContent=money(subtotal-savings);el("bulk-savings").textContent=rate?storeLanguage.t("Automatic bulk price: ")+money(rate)+storeLanguage.t(" per protector. Savings: ")+money(savings):"";
- el("cart-message").textContent=pieces>=500?storeLanguage.t("Bulk pricing applied automatically to your joint protectors. Request a custom quote for special orders."):storeLanguage.t("Shipping and tax are not included in the subtotal.");
+ el("cart-count").textContent=units;el("cart-pieces").textContent=pieces.toLocaleString("en-US");el("cart-blades").textContent=blades;el("cart-subtotal").textContent=money(subtotal);
+ el("cart-message").textContent=storeLanguage.t("Shipping and tax are not included in the subtotal.");
 }
 function favoriteControl(getSku){
  const b=node("button",storeLanguage.t("Save favorite"),"button cart-button");b.type="button";b.hidden=true;
@@ -938,8 +944,8 @@ try{
   const joint=/joint.?protect/.test(combined)||/^jp[-_ ]/.test(sku.toLowerCase());
   const blade=/chop.?saw|diablo|cut.?off wheel/.test(combined);
   const pack=(name+" "+sku).match(/\b(50|100|150|200|300)\s*[- ]?\s*pack\b/i)||sku.match(/^jp[-_ ]?(50|100|150|200|300)$/i);
-  const bulkPack=joint&&(/^jp-500$/i.test(sku)?500:/minimum purchase of 1000/i.test(name)?1000:0);const quote=joint&&!pack&&!bulkPack;
-  const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?storeLanguage.t("Bulk packs. Automatic pricing applies across all joint protectors in your cart."):description,price:bulkPack?bulkPack*(bulkPack===1000?9:10):price,inStock:availability[r.id]===true,image:r.image_url,group:productGrids.get(category(r).key),pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
+  const bulkPack=joint&&(/^jp-500$/i.test(sku)?500:(/^jp[-_ ]*1000$/i.test(sku)||/minimum purchase of 1000/i.test(name))?1000:0);const quote=joint&&!pack&&!bulkPack;
+  const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?storeLanguage.t("Joint protector package."):description,price,inStock:availability[r.id]===true,image:r.image_url,group:productGrids.get(category(r).key),pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
 
   p.name=storeLanguage.productName(p.name);p.description=storeLanguage.t(p.description);
   p.id=r.id;catalog.set(sku,p);if(!p.pieces||p.group!=="joint-catalog")showProduct(p);
