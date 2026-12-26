@@ -423,3 +423,33 @@ test('frontend preserves retryable attempts over refresh and clears only after t
  terminal=false;button=await openPage();await button.onclick();
  assert.equal(requests[4].attempt_id,ids[1]);assert.equal(generated,2);
 });
+
+test("mixed browser quote and selected rate persist across ambiguous retry without a new order",async()=>{
+ const values=new Map(),requests=[],redirects=[];let generated=0,fail=true;
+ const storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+ const quote_id=ids[1],rate_id=ids[2];
+ async function open(){
+  const element=tag=>({tag,children:[],style:{},checked:false,hidden:false,disabled:false,value:"",
+   append(...nodes){this.children.push(...nodes);},setAttribute(){},remove(){},
+   insertBefore(node,before){this.children.splice(this.children.indexOf(before),0,node);},replaceChildren(){this.children=[];}});
+  const root=element("root");
+  const document={documentElement:{lang:"en"},createElement:element,createTextNode:text=>({textContent:text}),getElementById:id=>id==="checkout-preparation"?root:null};
+  const account={user:{id:tester},db:{auth:{getSession:async()=>({data:{session:{access_token:"fixture-user"}}})}}};
+  const window={copeCustomer:{open:async()=>account},copeStagingCheckoutItems:()=>[{sku:"jp-100",quantity:2},{sku:"tool",quantity:1}]};
+  const fetch=async(_url,o)=>{
+   const b=JSON.parse(o.body);if(b.action==="configuration")return Response.json({test_only:true,mixed_checkout_enabled:true});
+   requests.push(b);
+   if(b.action==="mixed-quote")return Response.json({test_only:true,quote_id,cart_fingerprint:"fixture",rates:[{carrier:"USPS",service:"Ground",cents:500,rate_id}]});
+   return fail?Response.json({error:"Ambiguous session"}, {status:503}):Response.json({test_only:true,state:"ready",attempt_id:b.attempt_id,url:"https://checkout.stripe.com/c/pay/cs_test_fixture"});
+  };
+  vm.runInNewContext(fs.readFileSync("staging-controlled-checkout.js","utf8"),{window,document,localStorage:storage,crypto:{randomUUID:()=>ids[generated++]},fetch,location:{search:"?controlled_checkout=1",assign:url=>redirects.push(url)},URL,URLSearchParams});
+  await new Promise(r=>setImmediate(r));
+  const p=root.children[0],ack=p.children[3].children[0],consent=p.children[4].children[0],quoteButton=p.children.find(x=>x.textContent==="Get TEST shipping rates"),button=p.children.find(x=>x.textContent==="Proceed to TEST checkout");
+  p.children[2].value="guest";ack.checked=true;consent.checked=true;ack.onchange();
+  return {ack,quoteButton,button};
+ }
+ let p=await open();await p.quoteButton.onclick();p.ack.checked=true;p.ack.onchange();await p.button.onclick();
+ assert.equal(requests[0].action,"mixed-quote");assert.equal(requests[1].attempt_id,ids[0]);assert.equal(redirects.length,0);assert.equal(generated,1);
+ fail=false;p=await open();assert.equal(p.quoteButton.disabled,true);await p.button.onclick();
+ assert.equal(requests[2].attempt_id,ids[0]);assert.equal(requests[2].quote_id,quote_id);assert.equal(requests[2].rate_id,rate_id);assert.equal(generated,1);assert.equal(redirects.length,1);
+});
