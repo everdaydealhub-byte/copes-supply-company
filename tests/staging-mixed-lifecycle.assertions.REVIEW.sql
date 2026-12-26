@@ -63,4 +63,10 @@ begin
  if not public.staging_checkout_attempt_terminal(id1,'cs_test_fixture_mixed_20261226_1') or not public.staging_checkout_attempt_terminal(id2,'cs_test_fixture_mixed_20261226_2') then raise exception 'Terminal claim failed';end if;
  if has_function_privilege('anon','public.staging_mixed_reserve(uuid,uuid,uuid,uuid,text,text,text,boolean,text)','execute') or has_function_privilege('authenticated','public.staging_mixed_apply_event(text,uuid,text,text,integer,integer,integer)','execute') then raise exception 'Public RPC privilege leak';end if;
 end $$;
+do $$ begin
+ if has_function_privilege('service_role','public.staging_test_reserve(uuid,uuid,integer,text,boolean,text)','execute')
+ or has_function_privilege('service_role','public.staging_test_bind(uuid,text)','execute')
+ or not has_function_privilege('service_role','public.staging_checkout_attempt_reserve(uuid,uuid,uuid,integer,text,boolean,text)','execute')
+ then raise exception 'Legacy reservation/bind fence failed'; end if;
+end $$;
 set constraints all immediate;
