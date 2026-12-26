@@ -11,7 +11,7 @@ const tester='12345678-1234-4234-8234-123456789abc';
 const ids=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000003'];
 const policy='2026-12-21.prelaunch-v1';
 
-function harness(){
+function harness({authActor=tester,authEmail="fixture@example.invalid",invited=true,confirmed=true}={}){
  const attempts=new Map(),sessions=new Map();
  const calls={reserve:0,quote:0,create:0,bind:0};
  let failBind=false,failCreateAfter=false,failProduct=false,failQuote=false,emptyQuote=false,failReserveAfter=false,failPreflightRetry=false,losePreflightResponse=false,claimCount=0,productWait,provider,controller;
@@ -21,8 +21,8 @@ function harness(){
  const ok=data=>Response.json(data);
  const api=async(url,options={})=>{
   url=String(url);
-  if(url===stage+'/auth/v1/user')return ok({id:tester,email:'fixture@example.invalid',email_confirmed_at:'yes'});
-  if(url.includes('/rest/v1/staging_customer_access?'))return ok([{user_id:tester}]);
+  if(url===stage+'/auth/v1/user')return ok({id:authActor,email:authEmail,email_confirmed_at:confirmed?"yes":null});
+  if(url.includes('/rest/v1/staging_customer_access?'))return ok(invited?[{user_id:authActor}]:[]);
   if(url===stage+'/functions/v1/staging-provider-probe')return provider(new Request(url,options));
   if(url.includes('/rest/v1/products?')){
    if(productWait)await productWait;
@@ -127,6 +127,7 @@ function harness(){
  const preflightRetry=(id,t)=>api(stage+'/rest/v1/rpc/staging_checkout_attempt_preflight_retry',{body:JSON.stringify({p_id:id,p_token:t})});
  const snapshot=(id,t)=>api(stage+'/rest/v1/rpc/staging_checkout_attempt_snapshot',{body:JSON.stringify({p_id:id,p_token:t,p_rate:'a'.repeat(32),p_cents:656,p_params:'fixture'})});
  return {send,reconcile,legacyCheckout,preflightRetry,snapshot,attempts,sessions,calls,
+  configuration:()=>controller(new Request(stage+"/functions/v1/staging-controlled-checkout",{method:"POST",headers:{origin,authorization:"Bearer fixture-user","Content-Type":"application/json"},body:JSON.stringify({action:"configuration"})})),
   disableRollout:()=>{delete env.STAGING_CHECKOUT_ROLLOUT_ENABLED;},
   directCreate:()=>provider(new Request(stage+'/functions/v1/staging-provider-probe',{method:'POST',headers:{authorization:'Bearer fixture-service','Content-Type':'application/json'},body:JSON.stringify({action:'checkout-create-linked'})})),
   setFailBind:value=>{failBind=value;},setFailCreateAfter:value=>{failCreateAfter=value;},
@@ -458,4 +459,13 @@ test("mixed browser quote and selected rate persist across ambiguous retry witho
 
 test('maintenance gate blocks browser and direct provider creation without any reservations',async()=>{
  const h=harness();h.disableRollout();assert.equal((await h.send(ids[0])).status,503);assert.equal((await h.directCreate()).status,503);assert.deepEqual(h.calls,{reserve:0,quote:0,create:0,bind:0});
+});
+
+
+test("explicit invited checkout identity is separate from fixed test-mail recipient without expanding to arbitrary invitees",async()=>{
+ const authActor="45af2d8f-d5e1-466f-a027-87d266630b38",authEmail="different@example.invalid";
+ assert.equal((await harness({authActor,authEmail}).configuration()).status,200);
+ assert.equal((await harness({authActor,authEmail,invited:false}).configuration()).status,403);
+ assert.equal((await harness({authActor,authEmail,confirmed:false}).configuration()).status,403);
+ assert.equal((await harness({authEmail}).configuration()).status,403);
 });
