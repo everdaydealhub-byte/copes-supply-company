@@ -286,4 +286,7 @@ returns jsonb language sql security definer set search_path='' as $$
 $$;
 revoke all on function public.staging_mixed_payment_context(uuid) from public,anon,authenticated;
 grant execute on function public.staging_mixed_payment_context(uuid) to service_role;
+-- Keep legacy subroutines callable by their postgres-owned fenced wrappers only.
+-- Old service workers cannot make an unfenced reservation or bind after cutover.
+revoke execute on function public.staging_test_reserve(uuid,uuid,integer,text,boolean,text),public.staging_test_bind(uuid,text) from service_role;
 commit;
