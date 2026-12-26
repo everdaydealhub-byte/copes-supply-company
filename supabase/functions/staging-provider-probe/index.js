@@ -17,6 +17,7 @@ async function stripe(path,options={}){
  if(!res.ok)fail();const data=await res.json();if(data.livemode!==false)fail();return data;
 }
 function matchesLinkedSession(session,params,order){
+ if(params.get("metadata[staging_harness]")!=="linked-test-v2")return false;
  const metadata=session.metadata||{};
  const indexes=new Set();
  for(const [key] of params){
