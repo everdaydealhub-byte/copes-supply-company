@@ -97,7 +97,7 @@ const common=[
 ];
 const account=["account.html","customer-account-core.js","customer-account.css","customer-account.js"];
 const stageExclude=new Set(["admin.html","admin-bluetooth-labels.mjs","admin-catalog-order.js","admin-category-pictures.js","admin-shopping-feed.mjs","admin-store-operations.js","mobile-category-admin.mjs","owner-alerts.mjs","owner-language.js","owner-mfa.js"]);
-const stageExtra=["staging-controlled-checkout.js","staging-preview.js","staging-unavailable.html","_headers","_redirects","_routes.json","staging-assets/product-1.jpg","staging-assets/product-2.jpg"];
+const stageExtra=["staging-owner-labels.html","staging-owner-labels.mjs","admin-bluetooth-labels.mjs","owner-mfa.js","staging-controlled-checkout.js","staging-preview.js","staging-unavailable.html","_headers","_redirects","_routes.json","staging-assets/product-1.jpg","staging-assets/product-2.jpg"];
 const productionFiles=[...common,...account.filter(f=>fs.existsSync(path.join(root,f)))];
 const files=productionLike?productionFiles:[...common.filter(f=>!stageExclude.has(f)),...account,...stageExtra];
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
@@ -183,3 +183,4 @@ if(productionLike){
  fs.writeFileSync(path.join(target,'_routes.json'),JSON.stringify({version:1,include:['/*'],exclude:['/*']}));
 }
 console.log(`Cloudflare ${mode} static artifact: ${new Set(files).size} allowlisted source files; no SQL, docs or server source.`);
+
