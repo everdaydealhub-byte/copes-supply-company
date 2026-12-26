@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import {createMixedQuote,QuoteError} from '../supabase/functions/staging-controlled-checkout/mixed-quote.js';
+import {createMixedCheckout,MixedPaymentError} from '../supabase/functions/staging-controlled-checkout/mixed-payment.js';
 
 const stage='https://bclnypsfhfmsgyoapjxt.supabase.co';
 const origin='https://staging-preview.copes-supply-company.pages.dev';
@@ -104,8 +106,8 @@ function harness(){
   throw Error('Unexpected network request: '+url);
  };
  const common={fetch:api,Request,Response,URL,URLSearchParams,AbortSignal,console};
- const load=(file,set)=>vm.runInNewContext(fs.readFileSync(file,'utf8'),{
-  ...common,Deno:{env:{get:key=>env[key]},serve:handler=>set(handler)}
+ const load=(file,set)=>vm.runInNewContext(fs.readFileSync(file,'utf8').replace(/^import \{(?:createMixedQuote,QuoteError|createMixedCheckout,MixedPaymentError)\} from "\.\/mixed-(?:quote|payment)\.js";\n/gm,''),{
+  ...common,createMixedQuote,QuoteError,createMixedCheckout,MixedPaymentError,Deno:{env:{get:key=>env[key]},serve:handler=>set(handler)}
  },{filename:file});
  load('supabase/functions/staging-provider-probe/index.js',h=>provider=h);
  load('supabase/functions/staging-controlled-checkout/index.js',h=>controller=h);
