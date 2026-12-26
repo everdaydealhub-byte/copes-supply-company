@@ -40,8 +40,8 @@ export async function verifyMixedSession(session,context,stripe,{expired=false}=
  const f=new URLSearchParams(context.checkout_params),m=session?.metadata||{},order=context.order_id;
  if(session?.livemode!==false||!SESSION.test(session.id||"")||session.client_reference_id!==order||session.mode!=="payment"||session.currency!=="usd"||
   m.staging_harness!==MIXED_MODE||m.staging_order_id!==order||m.staging_quote_id!==context.quote_id||m.staging_paid_rate_id!==context.rate?.rate_id||
-  m.policy_version!==POLICY||!["en","es-MX"].includes(m.policy_language)||m.test_only!=="true"||m.cope_address_locked!=="true"||
-  ["staging_harness","staging_order_id","staging_quote_id","staging_paid_rate_id","policy_version","policy_language","test_only","cope_address_locked","shipping_service"].some(k=>f.get("metadata["+k+"]")!==m[k])||
+  m.policy_version!==POLICY||!["en","es-MX"].includes(m.policy_language)||m.test_only!=="true"||m.cope_address_locked!=="true"||m.staging_auto_mail!=="true"||
+  ["staging_harness","staging_order_id","staging_quote_id","staging_paid_rate_id","policy_version","policy_language","test_only","cope_address_locked","shipping_service","staging_auto_mail"].some(k=>f.get("metadata["+k+"]")!==m[k])||
   !CUSTOMER.test(session.customer||"")||session.customer!==f.get("customer")||session.shipping_address_collection!==null||
   session.amount_subtotal!==context.subtotal_cents||session.total_details?.amount_shipping!==context.shipping_cents||
   !integer(session.total_details?.amount_tax)||session.total_details?.amount_discount!==0||
@@ -98,9 +98,10 @@ export async function createMixedCheckout(input,actor,env,fetcher=fetch){
  if(!CUSTOMER.test(customer.id||"")||customer.metadata?.cope_order_id!==order||!sameQuoteAddress(customer.shipping?.address,r.address))throw blocked();
  const form=buildLockedSession({origin:ORIGIN,orderId:order,customer:customer.id,items:r.items,shippingCents:r.shipping_cents,shippingService:r.shipping_service,expiry:Math.floor(Date.now()/1000)+35*60,test:true,locale:input.policy_language});
  form.set("client_reference_id",order);form.set("success_url",ORIGIN+"/?test_checkout_return=1");form.set("cancel_url",ORIGIN+"/?test_checkout_cancelled=1");
- for(const [k,v] of Object.entries({staging_harness:MIXED_MODE,staging_order_id:order,staging_quote_id:input.quote_id,staging_paid_rate_id:input.rate_id,shipping_service:r.shipping_service,policy_version:POLICY,policy_language:input.policy_language}))form.set("metadata["+k+"]",v);
+ for(const [k,v] of Object.entries({staging_harness:MIXED_MODE,staging_order_id:order,staging_quote_id:input.quote_id,staging_paid_rate_id:input.rate_id,shipping_service:r.shipping_service,staging_auto_mail:"true",policy_version:POLICY,policy_language:input.policy_language}))form.set("metadata["+k+"]",v);
  // Customer creation cannot charge. The complete checkout form is persisted
  // before the Stripe session request (which could succeed despite a timeout).
+ if(await rpc("staging_auto_mail_enable",{p_order:order})!==true)throw blocked();
  if(form.toString().length>16000||await rpc("staging_mixed_snapshot",{p_id:order,p_token:a.preflight_token,p_rate:input.rate_id,p_cents:r.shipping_cents,p_params:form.toString()})!==true)throw blocked();
  const c=await context();if(!matches(c)||c.checkout_params!==form.toString())throw blocked();
  const s=await stripe("checkout/sessions",form,"staging-mixed-session-"+order);
