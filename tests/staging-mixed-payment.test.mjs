@@ -17,6 +17,7 @@ function fixture(overrides={}){
   calls.push(name);
   if(name==="staging_checkout_attempt_begin")return {id:order,created:!params,state,preflight_token:token,session_id:bound,bound_session:bound,hold_session:bound,order_status:orderStatus,hold_state:holdState};
   if(name==="staging_mixed_reserve"){assert.equal(b.p_user,overrides.account?actor:null);assert.equal(b.p_token,token);assert.equal(b.p_quote,quote);return {order_id:order,items,subtotal_cents:subtotal,shipping_cents:shipping,shipping_service:"USPS Ground",cart_fingerprint:"fixture",address};}
+  if(name==="staging_auto_mail_enable")return true;
   if(name==="staging_mixed_snapshot"){params=b.p_params;return !overrides.snapshotFails;}
   if(name==="staging_mixed_payment_context")return {order_id:order,quote_id:quote,cart_fingerprint:"fixture",rate:{rate_id:rate},subtotal_cents:subtotal,shipping_cents:shipping,address,items,checkout_params:params,state,bound_session:bound,hold_session:bound,session_id:bound};
   if(name==="staging_checkout_attempt_bind"){bound=b.p_session;state="ready";return true;}
@@ -26,6 +27,7 @@ function fixture(overrides={}){
  };
  const fetcher=async(url,o={})=>{
   if(url.startsWith(stage+"/rest/v1/rpc/"))return Response.json(rpc(url.split("/").at(-1),JSON.parse(o.body)));
+  if(url===stage+"/functions/v1/staging-auto-mail"){calls.push("mail");assert.equal(JSON.parse(o.body).order_id,order);return Response.json({test_only:true,review:0});}
   assert.equal(o.headers.Authorization,"Bearer sk_test_fixture");
   const path=url.split("/v1/")[1];calls.push(path);
   if(path==="customers"||path==="customers/cus_fixture")return Response.json({...customer,...(overrides.badAddress?{shipping:{address:{...address,state:"CA"}}}:{})});
@@ -74,12 +76,12 @@ test("signed paid webhook settles once and permits duplicate",async()=>{
  const before=f.calls.length;assert.equal((await f.event("paid",false)).status,400);assert.equal(f.calls.length,before);
  assert.equal((await f.event()).status,200);
  assert.equal((await f.event()).status,200);
- assert.equal(f.calls.filter(x=>x==="staging_checkout_attempt_terminal").length,1);
+ assert.equal(f.calls.filter(x=>x==="staging_checkout_attempt_terminal").length,1);assert.equal(f.calls.filter(x=>x==="mail").length,2);
 });
 test("signed expiration goes through mixed lifecycle, not fixed settlement",async()=>{
  const f=fixture();await createMixedCheckout(input,actor,env,f.fetcher);
  assert.equal((await f.event("expired")).status,200);
- assert.ok(f.calls.includes("staging_mixed_apply_event"));assert.ok(!f.calls.includes("staging_test_apply_event"));
+ assert.ok(f.calls.includes("staging_mixed_apply_event"));assert.ok(!f.calls.includes("staging_test_apply_event"));assert.ok(!f.calls.includes("mail"));
 });
 test("disabled staging release gate and live key cannot create payment",async()=>{
  const f=fixture();await assert.rejects(createMixedCheckout(input,actor,k=>k==="STAGING_MIXED_CHECKOUT_ENABLED"?"false":env(k),f.fetcher));
