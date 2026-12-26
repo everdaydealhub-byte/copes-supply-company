@@ -22,6 +22,7 @@ Deno.serve(async req=>{
   if(!a.ok||(await a.json())?.[0]?.user_id!==user.id)return out({error:"Invited test account required"},403);
   const raw=await req.text();if(raw.length>20000)return out({error:"Request too large"},413);
   const input=JSON.parse(raw);
+  if(Deno.env.get("STAGING_CHECKOUT_ROLLOUT_ENABLED")!=="true")return out({error:"Staging checkout paused for maintenance"},503);
   if(input.action==="mixed-checkout"){
    try{return out(await createMixedCheckout(input,user.id,k=>Deno.env.get(k)));}
    catch(error){if(error instanceof MixedPaymentError)return out({error:error.message},error.status);return out({error:"Test checkout requires reconciliation. Do not start a new attempt."},503);}
