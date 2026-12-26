@@ -30,7 +30,7 @@ Deno.serve(async req=>{
    try{return out(await createMixedQuote(input,user.id,k=>Deno.env.get(k)));}
    catch(error){if(error instanceof QuoteError)return out({error:error.message},error.status);return out({error:"Mixed staging quote unavailable"},503);}
   }
-  if(input.action==="configuration")return out({test_only:true,public_checkout_enabled:false,public_registration_enabled:false,fixture:"jp-100",quantity:1});
+  if(input.action==="configuration")return out({test_only:true,public_checkout_enabled:false,public_registration_enabled:false,mixed_checkout_enabled:Deno.env.get("STAGING_MIXED_CHECKOUT_ENABLED")==="true",fixture:"jp-100",quantity:1});
   if(input.action!=="checkout"||!validAttempt(input.attempt_id)||input.confirm_test_only!==true||input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||!["guest","account"].includes(input.mode)||!Array.isArray(input.items)||input.items.length!==1||input.items[0]?.sku!=="jp-100"||input.items[0]?.quantity!==1)return out({error:"Controlled checkout requires one 100-pack, current policy acceptance and test consent"},400);
   const r=await fetch(STAGE+"/functions/v1/staging-provider-probe",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({action:"checkout-create-linked",confirm_test_only:true,policy_acknowledged:true,policy_version:POLICY,policy_language:input.policy_language,mode:input.mode,tester_id:user.id,user_id:input.mode==="account"?user.id:null,order_id:input.attempt_id,automatic_mail_test:true}),signal:AbortSignal.timeout(55000)});
   const d=await r.json();
