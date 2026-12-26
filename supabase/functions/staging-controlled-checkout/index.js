@@ -1,5 +1,6 @@
 // Invited test-customer route, staging only. Does not enable public checkout or signup.
 import {createMixedQuote,QuoteError} from "./mixed-quote.js";
+import {createMixedCheckout,MixedPaymentError} from "./mixed-payment.js";
 const STAGE="https://bclnypsfhfmsgyoapjxt.supabase.co",ORIGIN="https://staging-preview.copes-supply-company.pages.dev",POLICY="2026-12-21.prelaunch-v1";
 const headers={"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Content-Type":"application/json"};
 const out=(d,status=200)=>new Response(JSON.stringify(d),{status,headers});
@@ -21,6 +22,10 @@ Deno.serve(async req=>{
   if(!a.ok||(await a.json())?.[0]?.user_id!==user.id)return out({error:"Invited test account required"},403);
   const raw=await req.text();if(raw.length>20000)return out({error:"Request too large"},413);
   const input=JSON.parse(raw);
+  if(input.action==="mixed-checkout"){
+   try{return out(await createMixedCheckout(input,user.id,k=>Deno.env.get(k)));}
+   catch(error){if(error instanceof MixedPaymentError)return out({error:error.message},error.status);return out({error:"Test checkout requires reconciliation. Do not start a new attempt."},503);}
+  }
   if(input.action==="mixed-quote"){
    try{return out(await createMixedQuote(input,user.id,k=>Deno.env.get(k)));}
    catch(error){if(error instanceof QuoteError)return out({error:error.message},error.status);return out({error:"Mixed staging quote unavailable"},503);}
