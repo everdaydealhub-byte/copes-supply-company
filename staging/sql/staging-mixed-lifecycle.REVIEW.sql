@@ -10,6 +10,7 @@ alter table store_internal.staging_test_holds add column checkout_kind text not 
 alter table store_internal.staging_test_holds add constraint staging_fixed_hold_is_100 check(checkout_kind<>'fixed' or pieces=100);
 create table store_internal.staging_mixed_quotes(
  id uuid primary key,
+ actor_id uuid not null references auth.users(id),
  cart_fingerprint text not null check(length(cart_fingerprint) between 1 and 16000),
  address jsonb not null, items jsonb not null, parcel jsonb not null, rates jsonb not null,
  expires_at timestamptz not null, used_order_id uuid unique references store_internal.staging_orders(id)
@@ -36,16 +37,16 @@ returns integer language sql immutable set search_path='' as $$
 $$;
 revoke all on function store_internal.staging_pack_size(text,text,text,text) from public,anon,authenticated;
 
-create function public.staging_mixed_save_quote(p_id uuid,p_fingerprint text,p_address jsonb,p_items jsonb,p_parcels jsonb,p_rates jsonb)
+create function public.staging_mixed_save_quote(p_id uuid,p_actor uuid,p_fingerprint text,p_address jsonb,p_items jsonb,p_parcels jsonb,p_rates jsonb)
 returns void language plpgsql security definer set search_path='' as $$
 begin
- if p_id is null or jsonb_typeof(p_address) is distinct from 'object'
+ if p_id is null or not exists(select 1 from auth.users u join public.staging_customer_access c on c.user_id=u.id where u.id=p_actor and u.email_confirmed_at is not null) or jsonb_typeof(p_address) is distinct from 'object'
  or jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 50
  or jsonb_typeof(p_rates) is distinct from 'array' or jsonb_array_length(p_rates) not between 1 and 50
  or jsonb_typeof(p_parcels) is distinct from 'array' or jsonb_array_length(p_parcels) not between 1 and 8
  then raise exception 'Invalid mixed staging quote'; end if;
- insert into store_internal.staging_mixed_quotes(id,cart_fingerprint,address,items,parcel,rates,expires_at)
- values(p_id,p_fingerprint,p_address,p_items,p_parcels,p_rates,now()+interval '15 minutes');
+ insert into store_internal.staging_mixed_quotes(id,actor_id,cart_fingerprint,address,items,parcel,rates,expires_at)
+ values(p_id,p_actor,p_fingerprint,p_address,p_items,p_parcels,p_rates,now()+interval '15 minutes');
 end $$;
 
 create function public.staging_mixed_reserve(p_id uuid,p_token uuid,p_user uuid,p_quote uuid,p_fingerprint text,p_rate text,p_policy text,p_ack boolean,p_language text)
@@ -65,7 +66,7 @@ begin
  or exists(select 1 from store_internal.staging_test_holds where order_id=p_id)
  then raise exception 'Checkout claim requires reconciliation'; end if;
  select * into strict q from store_internal.staging_mixed_quotes where id=p_quote for update;
- if q.used_order_id is not null or q.expires_at<=now() or q.cart_fingerprint is distinct from p_fingerprint then raise exception 'Quote unavailable'; end if;
+ if q.actor_id is distinct from a.actor_id or q.used_order_id is not null or q.expires_at<=now() or q.cart_fingerprint is distinct from p_fingerprint then raise exception 'Quote unavailable'; end if;
  select x into strict rate from jsonb_array_elements(q.rates) x where x->>'rate_id'=p_rate;
  if coalesce((rate->>'cents')::integer,0) not between 1 and 50000
  or coalesce(rate->>'carrier','') not in ('UPS','USPS') then raise exception 'Invalid shipping rate'; end if;
@@ -165,8 +166,8 @@ begin
  insert into store_internal.staging_test_events(event_id,order_id,session_id,outcome,total_cents) values(p_event,p_order,p_session,p_outcome,total);
  return p_outcome;
 end $$;
-revoke all on function public.staging_mixed_save_quote(uuid,text,jsonb,jsonb,jsonb,jsonb),public.staging_mixed_reserve(uuid,uuid,uuid,uuid,text,text,text,boolean,text),public.staging_mixed_apply_event(text,uuid,text,text,integer,integer,integer) from public,anon,authenticated;
-grant execute on function public.staging_mixed_save_quote(uuid,text,jsonb,jsonb,jsonb,jsonb),public.staging_mixed_reserve(uuid,uuid,uuid,uuid,text,text,text,boolean,text),public.staging_mixed_apply_event(text,uuid,text,text,integer,integer,integer) to service_role;
+revoke all on function public.staging_mixed_save_quote(uuid,uuid,text,jsonb,jsonb,jsonb,jsonb),public.staging_mixed_reserve(uuid,uuid,uuid,uuid,text,text,text,boolean,text),public.staging_mixed_apply_event(text,uuid,text,text,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.staging_mixed_save_quote(uuid,uuid,text,jsonb,jsonb,jsonb,jsonb),public.staging_mixed_reserve(uuid,uuid,uuid,uuid,text,text,text,boolean,text),public.staging_mixed_apply_event(text,uuid,text,text,integer,integer,integer) to service_role;
 -- The existing fixed-cart workers must never settle or reuse a mixed order.
 CREATE OR REPLACE FUNCTION public.staging_test_reserve(p_order uuid, p_user uuid, p_shipping integer, p_policy text, p_ack boolean, p_language text)
  RETURNS jsonb

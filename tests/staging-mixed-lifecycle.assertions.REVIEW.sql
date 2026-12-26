@@ -1,5 +1,3 @@
--- ASSERTION BODY ONLY: do not execute alone. Synthetic staging fixture; never production.
--- Run within the SAME explicit BEGIN/ROLLBACK as both review SQL scripts, stripping their outer transaction delimiters. Never commit.
 
 do $$
 declare actor1 uuid:=gen_random_uuid(); actor2 uuid:=gen_random_uuid(); id1 uuid:=gen_random_uuid(); id2 uuid:=gen_random_uuid();
@@ -20,13 +18,15 @@ begin
  items1:=jsonb_build_array(jsonb_build_object('sku',pack,'quantity',1,'pieces_per_pack',100,'unit_cents',1299),jsonb_build_object('sku',blade,'quantity',2,'pieces_per_pack',0,'unit_cents',999));
  items2:=jsonb_build_array(jsonb_build_object('sku',pack,'quantity',1,'pieces_per_pack',100,'unit_cents',1299),jsonb_build_object('sku',blade,'quantity',1,'pieces_per_pack',0,'unit_cents',999));
  rates:=jsonb_build_array(jsonb_build_object('rate_id',rate_id,'cents',656,'carrier','USPS','service','Ground','parcel_rates',jsonb_build_array(jsonb_build_object('id',repeat('a',32),'cents',656))));
- perform public.staging_mixed_save_quote(q1,'fixture1','{"country":"US"}',items1,'[{}]',rates);
- perform public.staging_mixed_save_quote(q2,'fixture2','{"country":"US"}',items1,'[{}]',rates);
- perform public.staging_mixed_save_quote(q3,'fixture3','{"country":"US"}',items2,'[{}]',rates);
+ perform public.staging_mixed_save_quote(q1,actor1,'fixture1','{"country":"US"}',items1,'[{}]',rates);
+ perform public.staging_mixed_save_quote(q2,actor2,'fixture2','{"country":"US"}',items1,'[{}]',rates);
+ perform public.staging_mixed_save_quote(q3,actor2,'fixture3','{"country":"US"}',items2,'[{}]',rates);
  attempt:=public.staging_checkout_attempt_begin(id1,actor1,'guest',v_policy,'en');token1:=(attempt->>'preflight_token')::uuid;
  attempt:=public.staging_checkout_attempt_begin(id2,actor2,'account',v_policy,'en');token2:=(attempt->>'preflight_token')::uuid;
  failed:=false;begin perform public.staging_mixed_reserve(id1,gen_random_uuid(),null,q1,'fixture1',rate_id,v_policy,true,'en'); exception when others then failed:=true;end;
  if not failed then raise exception 'Wrong token reserved';end if;
+ failed:=false;begin perform public.staging_mixed_reserve(id1,token1,null,q2,'fixture2',rate_id,v_policy,true,'en'); exception when others then failed:=true;end;
+ if not failed then raise exception 'Another invited user could use a quote';end if;
  result:=public.staging_mixed_reserve(id1,token1,null,q1,'fixture1',rate_id,v_policy,true,'en');
  if (result->>'subtotal_cents')::integer<>3297 then raise exception 'Guest subtotal incorrect';end if;
  failed:=false;begin perform public.staging_mixed_reserve(id2,token2,actor2,q2,'fixture2',rate_id,v_policy,true,'en'); exception when others then failed:=true;end;
