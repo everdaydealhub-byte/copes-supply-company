@@ -268,4 +268,22 @@ begin
 end $$;
 revoke all on function public.staging_mixed_snapshot(uuid,uuid,text,integer,text) from public,anon,authenticated;
 grant execute on function public.staging_mixed_snapshot(uuid,uuid,text,integer,text) to service_role;
+-- Service-only context joins the exact bound quote, immutable order and
+-- session form for provider reconciliation. Never expose it to a client.
+create function public.staging_mixed_payment_context(p_id uuid)
+returns jsonb language sql security definer set search_path='' as $
+ select jsonb_build_object('order_id',o.id,'quote_id',q.id,'cart_fingerprint',q.cart_fingerprint,
+ 'address',q.address,'items',o.items,'subtotal_cents',o.subtotal_cents,'shipping_cents',o.shipping_cents,
+ 'checkout_params',a.checkout_params,'state',a.state,'order_status',o.status,'hold_state',h.state,
+ 'bound_session',o.stripe_test_session_id,'hold_session',h.session_id,'session_id',a.stripe_session_id,
+ 'rate',r)
+ from store_internal.staging_orders o join store_internal.staging_test_holds h on h.order_id=o.id
+ join store_internal.staging_mixed_quotes q on q.used_order_id=o.id
+ join store_internal.staging_checkout_attempts a on a.id=o.id
+ cross join lateral jsonb_array_elements(q.rates) r
+ where o.id=p_id and h.checkout_kind='mixed' and r->>'rate_id'=a.shipping_rate_id
+ and (r->>'cents')::integer=o.shipping_cents and a.shipping_cents=o.shipping_cents
+$;
+revoke all on function public.staging_mixed_payment_context(uuid) from public,anon,authenticated;
+grant execute on function public.staging_mixed_payment_context(uuid) to service_role;
 commit;
