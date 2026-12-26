@@ -17,7 +17,7 @@ function harness(){
  let failBind=false,failCreateAfter=false,failProduct=false,failQuote=false,emptyQuote=false,failReserveAfter=false,failPreflightRetry=false,losePreflightResponse=false,claimCount=0,productWait,provider,controller;
  const token=()=>`20000000-0000-4000-8000-${String(++claimCount).padStart(12,'0')}`;
  const env={SUPABASE_URL:stage,SUPABASE_SERVICE_ROLE_KEY:'fixture-service',SUPABASE_ANON_KEY:'fixture-anon',
-  STAGING_TEST_MAIL_RECIPIENT:'fixture@example.invalid',STRIPE_TEST_SECRET_KEY:'sk_test_fixture',SHIPPO_TEST_API_KEY:'shippo_test_fixture'};
+  STAGING_CHECKOUT_ROLLOUT_ENABLED:'true',STAGING_TEST_MAIL_RECIPIENT:'fixture@example.invalid',STRIPE_TEST_SECRET_KEY:'sk_test_fixture',SHIPPO_TEST_API_KEY:'shippo_test_fixture'};
  const ok=data=>Response.json(data);
  const api=async(url,options={})=>{
   url=String(url);
@@ -127,6 +127,8 @@ function harness(){
  const preflightRetry=(id,t)=>api(stage+'/rest/v1/rpc/staging_checkout_attempt_preflight_retry',{body:JSON.stringify({p_id:id,p_token:t})});
  const snapshot=(id,t)=>api(stage+'/rest/v1/rpc/staging_checkout_attempt_snapshot',{body:JSON.stringify({p_id:id,p_token:t,p_rate:'a'.repeat(32),p_cents:656,p_params:'fixture'})});
  return {send,reconcile,legacyCheckout,preflightRetry,snapshot,attempts,sessions,calls,
+  disableRollout:()=>{delete env.STAGING_CHECKOUT_ROLLOUT_ENABLED;},
+  directCreate:()=>provider(new Request(stage+'/functions/v1/staging-provider-probe',{method:'POST',headers:{authorization:'Bearer fixture-service','Content-Type':'application/json'},body:JSON.stringify({action:'checkout-create-linked'})})),
   setFailBind:value=>{failBind=value;},setFailCreateAfter:value=>{failCreateAfter=value;},
   setFailProduct:value=>{failProduct=value;},setFailQuote:value=>{failQuote=value;},
   setEmptyQuote:value=>{emptyQuote=value;},setFailReserveAfter:value=>{failReserveAfter=value;},
@@ -452,4 +454,8 @@ test("mixed browser quote and selected rate persist across ambiguous retry witho
  assert.equal(requests[0].action,"mixed-quote");assert.equal(requests[1].attempt_id,ids[0]);assert.equal(redirects.length,0);assert.equal(generated,1);
  fail=false;p=await open();assert.equal(p.quoteButton.disabled,true);await p.button.onclick();
  assert.equal(requests[2].attempt_id,ids[0]);assert.equal(requests[2].quote_id,quote_id);assert.equal(requests[2].rate_id,rate_id);assert.equal(generated,1);assert.equal(redirects.length,1);
+});
+
+test('maintenance gate blocks browser and direct provider creation without any reservations',async()=>{
+ const h=harness();h.disableRollout();assert.equal((await h.send(ids[0])).status,503);assert.equal((await h.directCreate()).status,503);assert.deepEqual(h.calls,{reserve:0,quote:0,create:0,bind:0});
 });
