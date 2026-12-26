@@ -4,6 +4,9 @@ import {createMixedCheckout,MixedPaymentError} from "./mixed-payment.js";
 const STAGE="https://bclnypsfhfmsgyoapjxt.supabase.co",ORIGIN="https://staging-preview.copes-supply-company.pages.dev",POLICY="2026-12-21.prelaunch-v1";
 const headers={"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Content-Type":"application/json"};
 const out=(d,status=200)=>new Response(JSON.stringify(d),{status,headers});
+// The owner-authorized invited test identity is separate from the fixed mail recipient.
+// Both verified identities still require the existing staging allowlist.
+const TEST_ACTOR="45af2d8f-d5e1-466f-a027-87d266630b38";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validAttempt=id=>typeof id==="string"&&uuid.test(id);
 Deno.serve(async req=>{
@@ -17,7 +20,7 @@ Deno.serve(async req=>{
   const u=await fetch(STAGE+"/auth/v1/user",{headers:{apikey:anon,Authorization:token},signal:AbortSignal.timeout(8000)});
   if(!u.ok)return out({error:"Invited test account required"},403);
   const user=await u.json();
-  if(!uuid.test(user.id||"")||user.is_anonymous||!user.email_confirmed_at||String(user.email||"").toLowerCase()!==recipient)return out({error:"Invited test account required"},403);
+  if(!uuid.test(user.id||"")||user.is_anonymous||!user.email_confirmed_at||(String(user.email||"").toLowerCase()!==recipient&&user.id!==TEST_ACTOR))return out({error:"Invited test account required"},403);
   const a=await fetch(STAGE+"/rest/v1/staging_customer_access?user_id=eq."+user.id+"&select=user_id",{headers:{apikey:service,Authorization:"Bearer "+service},signal:AbortSignal.timeout(8000)});
   if(!a.ok||(await a.json())?.[0]?.user_id!==user.id)return out({error:"Invited test account required"},403);
   const raw=await req.text();if(raw.length>20000)return out({error:"Request too large"},413);
