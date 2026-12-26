@@ -1,6 +1,7 @@
 // Staging-only webhook. Never deploy to the production project or point a live Stripe endpoint here.
 // Requires the dashboard test endpoint's STRIPE_TEST_WEBHOOK_SECRET. Signature verification
 // happens before any provider or database calls. Only card Checkout Session events are handled.
+import {MIXED_MODE,mixedServices,verifyMixedSession} from "../staging-controlled-checkout/mixed-payment.js";
 const STAGE="https://bclnypsfhfmsgyoapjxt.supabase.co";
 const POLICY="2026-12-21.prelaunch-v1";
 const enc=new TextEncoder();
@@ -27,10 +28,28 @@ export async function handle(req,env,fetcher=fetch){
   if(!["checkout.session.completed","checkout.session.expired"].includes(event.type))return reply(200,"Ignored unrelated event");
   const object=event.data?.object;
   if(object?.livemode!==false||!/^cs_test_[A-Za-z0-9_]+$/.test(object.id||""))return reply(400,"Test session required");
-  if(!["guest-test-v1","linked-test-v2"].includes(object.metadata?.staging_harness))return reply(200,"Ignored unrelated checkout");
+  if(!["guest-test-v1","linked-test-v2",MIXED_MODE].includes(object.metadata?.staging_harness))return reply(200,"Ignored unrelated checkout");
   const r=await fetcher("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(object.id),{headers:{Authorization:"Bearer "+stripeKey},signal:AbortSignal.timeout(12000)});
   if(!r.ok)return reply(503,"Provider verification unavailable");
   const s=await r.json(),mode=s.metadata?.staging_harness;
+  if(object.metadata?.staging_harness===MIXED_MODE){
+   const id=s.metadata?.staging_order_id,outcome=event.type==="checkout.session.completed"?"paid":"expired";
+   if(s.id!==object.id||s.metadata?.staging_harness!==MIXED_MODE||!uuid(id)||id!==object.metadata?.staging_order_id||
+    ["staging_harness","staging_order_id","staging_quote_id","staging_paid_rate_id","policy_version","policy_language","shipping_service","test_only","cope_address_locked"].some(k=>s.metadata?.[k]!==object.metadata?.[k])||
+    (outcome==="paid"&&(s.status!=="complete"||s.payment_status!=="paid"))||(outcome==="expired"&&(s.status!=="expired"||s.payment_status!=="unpaid")))return reply(409,"Mixed session or event mismatch");
+   try{
+    const {rpc,stripe}=mixedServices(env,fetcher);
+    const c=await rpc("staging_mixed_payment_context",{p_id:id});
+    if(c?.bound_session!==s.id||c.hold_session!==s.id||c.session_id!==s.id||!await verifyMixedSession(s,c,stripe,{expired:outcome==="expired"}))return reply(409,"Mixed checkout failed snapshot reconciliation");
+    const result=await rpc("staging_mixed_apply_event",{p_event:event.id,p_order:id,p_session:s.id,p_outcome:outcome,p_subtotal:s.amount_subtotal,p_shipping:s.total_details.amount_shipping,p_tax:s.total_details.amount_tax});
+    if(![outcome,"duplicate","already settled"].includes(result))return reply(503,"Unexpected mixed settlement state");
+    if(c.state!=="terminal"&&await rpc("staging_checkout_attempt_terminal",{p_id:id,p_session:s.id})!==true){
+     const current=await rpc("staging_mixed_payment_context",{p_id:id});
+     if(current?.state!=="terminal"||current.session_id!==s.id)return reply(503,"Settlement recorded; attempt reconciliation required");
+    }
+    return reply(200,result);
+   }catch{return reply(503,"Mixed lifecycle unavailable; retry required");}
+  }
   if(s.livemode!==false||s.id!==object.id||s.mode!=="payment"||s.currency!=="usd"||s.metadata?.policy_version!==object.metadata?.policy_version||s.metadata?.policy_version!==POLICY||mode!==object.metadata?.staging_harness||
     !["en","es-MX"].includes(s.metadata?.policy_language)||!Number.isSafeInteger(s.amount_subtotal)||!Number.isSafeInteger(s.amount_total)||!Number.isSafeInteger(s.total_details?.amount_shipping)||s.total_details?.amount_tax!==0||s.total_details?.amount_discount!==0||s.amount_total!==s.amount_subtotal+s.total_details.amount_shipping)
     return reply(409,"Session failed reconciliation");
