@@ -271,7 +271,7 @@ grant execute on function public.staging_mixed_snapshot(uuid,uuid,text,integer,t
 -- Service-only context joins the exact bound quote, immutable order and
 -- session form for provider reconciliation. Never expose it to a client.
 create function public.staging_mixed_payment_context(p_id uuid)
-returns jsonb language sql security definer set search_path='' as $
+returns jsonb language sql security definer set search_path='' as $$
  select jsonb_build_object('order_id',o.id,'quote_id',q.id,'cart_fingerprint',q.cart_fingerprint,
  'address',q.address,'items',o.items,'subtotal_cents',o.subtotal_cents,'shipping_cents',o.shipping_cents,
  'checkout_params',a.checkout_params,'state',a.state,'order_status',o.status,'hold_state',h.state,
@@ -283,7 +283,7 @@ returns jsonb language sql security definer set search_path='' as $
  cross join lateral jsonb_array_elements(q.rates) r
  where o.id=p_id and h.checkout_kind='mixed' and r->>'rate_id'=a.shipping_rate_id
  and (r->>'cents')::integer=o.shipping_cents and a.shipping_cents=o.shipping_cents
-$;
+$$;
 revoke all on function public.staging_mixed_payment_context(uuid) from public,anon,authenticated;
 grant execute on function public.staging_mixed_payment_context(uuid) to service_role;
 commit;
