@@ -15,8 +15,8 @@ export function runChecks(checkoutSource, shippingSource, plannerSource, operati
  same(extract(checkoutSource),extract(shippingSource),"Checkout and shipping use identical catalog/pricing calculations");
  same(plannerSource,operationsPlannerSource,"Shipping quote and order operations use identical parcel planner");
  const cb=pricing(checkoutSource),sb=pricing(shippingSource);
- const sizes=[50,100,150,200,300,500,1000],prices=[7.99,12.99,17.99,22.93,29.99,52.13,87.62],dims=[[12,3,2],[12,4,2.5],[12,5,3],[12,5,3.75],[12,6,3],[9,10,4],[13,9,5]],sku50="jp- 50",sku1000="jp- Bulk  – $0.9 each. Minimum  1000 pieces  ($89.99";
- const products=sizes.map((pieces,i)=>({sku:pieces===50?sku50:pieces===1000?sku1000:"jp-"+pieces,name:pieces===1000?"joint protectors – Minimum purchase of 1000 pieces":pieces===500?"Bulk concrete joint protectors – Minimum purchase of 500 pieces":"Joint Protectors "+pieces+" pack",category:"joint protectors",description:"Synthetic test item",price:prices[i],stock_quantity:1000,box_length_in:dims[i][0],box_width_in:dims[i][1],box_height_in:dims[i][2],packed_weight_oz:(i+1)*12,bagged_weight_oz:(i+1)*10}));
+ const sizes=[50,100,150,200,300,500,1000],prices=[7.99,12.99,17.99,22.93,29.99,52.13,87.62],dims=[[12,3,2],[12,4,2.5],[12,5,3],[12,5,3.75],[12,6,3],[9,10,4],[13,9,5]],sku50="jp- 50",sku1000="jp- 1000";
+ const products=sizes.map((pieces,i)=>({sku:pieces===50?sku50:pieces===1000?sku1000:"jp-"+pieces,name:pieces===1000?"1,000 joint protectors -$89.99 per pack":pieces===500?"Bulk concrete joint protectors – Minimum purchase of 500 pieces":"Joint Protectors "+pieces+" pack",category:"joint protectors",description:"Synthetic test item",price:prices[i],stock_quantity:1000,box_length_in:dims[i][0],box_width_in:dims[i][1],box_height_in:dims[i][2],packed_weight_oz:(i+1)*12,bagged_weight_oz:(i+1)*10}));
  products.push({sku:"fixture-saw",name:"Chop saw blade",category:"chop saw blade",description:"Synthetic",price:9.99,stock_quantity:4,box_length_in:10,box_width_in:10,box_height_in:1,packed_weight_oz:16});
  const out=(error,status)=>({status,error});
  const get=(requested,stock=10000)=>{const a=cb(requested,products,stock,out),b=sb(requested,products,stock,out);same(a,b,"Two backend pricing results match");return a};
@@ -32,6 +32,11 @@ export function runChecks(checkoutSource, shippingSource, plannerSource, operati
    same([priced.pieces,priced.subtotal,priced.items[0].unit_cents],[sizes[i]*2,Math.round(prices[i]*100)*2,Math.round(prices[i]*100)],"Sandbox or staging uses catalog price for pack "+sizes[i]);
  }
  for(let i=0;i<sizes.length;i++){let q=get([{sku:products[i].sku,quantity:1}]);same(q.pieces,sizes[i],"Selected pack count "+sizes[i]);same(q.subtotal,Math.round(prices[i]*100),"Catalog price for pack "+sizes[i]);same(q.items[0].unit_cents,q.subtotal,"Saved unit price for pack "+sizes[i]);}
+ const oldSku="jp- Bulk  – $0.9 each. Minimum  1000 pieces  ($89.99";
+ const oldPack={...products[6],sku:oldSku,name:"joint protectors – Minimum purchase of 1000 pieces"};
+ products.push(oldPack);inventory.push({sku:oldSku,stock_quantity:oldPack.stock_quantity});
+ const legacy=get([{sku:oldSku,quantity:1}]);same([legacy.pieces,legacy.subtotal],[1000,8762],"Legacy 1000 pack still recognized");
+ for(const calculate of alternatives){const priced=calculate([{sku:oldSku,quantity:1}],products,10000,out,inventory);same([priced.pieces,priced.subtotal],[1000,8762],"Legacy 1000 pack recognized in sandbox and staging");}
  let q=get([{sku:"jp-300",quantity:1},{sku:"jp-200",quantity:1}]);same([q.pieces,q.subtotal],[500,5292],"No discount at 500 pieces");
  q=get([{sku:"jp-500",quantity:2}]);same([q.pieces,q.subtotal],[1000,10426],"No discount at 1000 pieces");
  q=get([{sku:"jp-300",quantity:1},{sku:"jp-150",quantity:1}]);same([q.pieces,q.subtotal],[450,4798],"Below 500 uses catalog prices");

@@ -14,7 +14,7 @@ const rows=[
  ["jp-200","Joint Protectors 200 Pack","Joint Protectors",22.93],
  ["jp-300","Joint Protectors 300 Pack","Joint Protectors",29.99],
  ["jp-500","Bulk concrete joint protectors","joint protectors",52.13],
- ["jp- Bulk - $0.9 each. Minimum 1000 pieces ($89.99","joint protectors - Minimum purchase of 1000 pieces","joint protectors",87.62],
+ ["jp- 1000","1,000 joint protectors -$89.99 per pack","joint protectors",87.62],
  ["blade-test","chop saw blade","chop saw blade",9.99]
 ].map(([sku,name,category,price],i)=>({id:"product-"+i,sku,name,category,price,description:"Fixture description",image_url:"",active:true,out_of_stock:false}));
 const availability=Object.fromEntries(rows.map(r=>[r.id,true]));

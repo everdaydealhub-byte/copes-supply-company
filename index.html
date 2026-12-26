@@ -944,7 +944,7 @@ try{
   const joint=/joint.?protect/.test(combined)||/^jp[-_ ]/.test(sku.toLowerCase());
   const blade=/chop.?saw|diablo|cut.?off wheel/.test(combined);
   const pack=(name+" "+sku).match(/\b(50|100|150|200|300)\s*[- ]?\s*pack\b/i)||sku.match(/^jp[-_ ]?(50|100|150|200|300)$/i);
-  const bulkPack=joint&&(/^jp-500$/i.test(sku)?500:/minimum purchase of 1000/i.test(name)?1000:0);const quote=joint&&!pack&&!bulkPack;
+  const bulkPack=joint&&(/^jp-500$/i.test(sku)?500:(/^jp[-_ ]*1000$/i.test(sku)||/minimum purchase of 1000/i.test(name))?1000:0);const quote=joint&&!pack&&!bulkPack;
   const p={sku,name:bulkPack?bulkPack+"-piece bulk joint protectors":name,description:bulkPack?storeLanguage.t("Joint protector package."):description,price,inStock:availability[r.id]===true,image:r.image_url,group:productGrids.get(category(r).key),pieces:bulkPack||(joint&&pack?Number(pack[1]):0),blade,quote};
 
   p.name=storeLanguage.productName(p.name);p.description=storeLanguage.t(p.description);

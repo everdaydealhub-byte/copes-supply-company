@@ -37,7 +37,7 @@ const raw=await req.text();if(raw.length>20000)return out({error:"Cart too large
   seen.add(item.sku);const p=products.find((x:any)=>x.sku===item.sku);if(!p)return out({error:"Product unavailable"},409);
   const joint=/joint.?protect/i.test([p.sku,p.name,p.category,p.description].join(" "))||/^jp[-_ ]/i.test(p.sku);
   const match=(p.name+" "+p.sku).match(/\b(50|100|150|200|300)\s*[- ]?\s*pack\b/i)||p.sku.match(/^jp[-_ ]?(50|100|150|200|300)$/i);
-  const bulk=joint&&(/^jp-500$/i.test(p.sku)?500:/minimum purchase of 1000/i.test(p.name)?1000:0);
+  const bulk=joint&&(/^jp-500$/i.test(p.sku)?500:(/^jp[-_ ]*1000$/i.test(p.sku)||/minimum purchase of 1000/i.test(p.name))?1000:0);
   const pack=bulk||(joint&&match?Number(match[1]):0);
   if(joint&&!pack)return out({error:"Custom quote item cannot be checked out"},400);
   const cents=Math.round(Number(p.price)*100);
