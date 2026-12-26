@@ -172,6 +172,7 @@ Deno.serve(async req=>{
   }
   // Staging only: an ambiguous create/bind remains blocked for reconciliation.
   if(input.action==="checkout-create-linked"){
+   if(Deno.env.get("STAGING_CHECKOUT_ROLLOUT_ENABLED")!=="true")return safeErr("Staging checkout paused for maintenance.",503);
    if(input.confirm_test_only!==true||input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||!["guest","account"].includes(input.mode))return safeErr("Explicit test-only consent and current policy required.");
    const isUuid=v=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
    if(!isUuid(input.order_id)||!isUuid(input.tester_id)||(input.mode==="account"&&input.user_id!==input.tester_id)||(input.mode==="guest"&&input.user_id!=null))return safeErr("Unique staging order ID and verified tester required.");
