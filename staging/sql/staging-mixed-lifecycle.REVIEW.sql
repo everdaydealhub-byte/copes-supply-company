@@ -1,0 +1,270 @@
+-- REVIEW ONLY: bclnypsfhfmsgyoapjxt staging; never apply to production.
+-- Integrates mixed carts with the existing staging hold/order/event/outbox contract.
+-- Requires staging-checkout-attempts.REVIEW.sql, a drained checkout and reviewed backup.
+-- Keep the legacy fixed-cart path until all previous test sessions are reconciled.
+begin;
+alter table public.products add column stock_quantity integer not null default 0 check(stock_quantity>=0);
+alter table store_internal.staging_test_holds drop constraint staging_test_holds_pieces_check;
+alter table store_internal.staging_test_holds add constraint staging_test_holds_pieces_check check(pieces between 0 and 1000000);
+alter table store_internal.staging_test_holds add column checkout_kind text not null default 'fixed' check(checkout_kind in ('fixed','mixed'));
+alter table store_internal.staging_test_holds add constraint staging_fixed_hold_is_100 check(checkout_kind<>'fixed' or pieces=100);
+create table store_internal.staging_mixed_quotes(
+ id uuid primary key,
+ cart_fingerprint text not null check(length(cart_fingerprint) between 1 and 16000),
+ address jsonb not null, items jsonb not null, parcel jsonb not null, rates jsonb not null,
+ expires_at timestamptz not null, used_order_id uuid unique references store_internal.staging_orders(id)
+);
+create table store_internal.staging_individual_holds(
+ order_id uuid not null references store_internal.staging_test_holds(order_id),
+ sku text not null, quantity integer not null check(quantity>0), primary key(order_id,sku)
+);
+alter table store_internal.staging_mixed_quotes enable row level security;
+alter table store_internal.staging_individual_holds enable row level security;
+revoke all on store_internal.staging_mixed_quotes,store_internal.staging_individual_holds from public,anon,authenticated;
+-- The shared pieces remain in the existing staging_test_stock row, not a parallel counter.
+-- Individual holds count as reserved only while their parent hold is reserved.
+
+create function store_internal.staging_pack_size(sku text,name text,category text,description text)
+returns integer language sql immutable set search_path='' as $$
+ select case
+  when not (concat_ws(' ',sku,name,category,description) ~* 'joint.?protect' or sku ~* '^jp[-_ ]') then 0
+  when sku ~* '^jp-500$' then 500
+  when sku ~* '^jp[-_ ]*1000$' or name ~* 'minimum purchase of 1000' then 1000
+  else coalesce((regexp_match(name || ' ' || sku,'\m(50|100|150|200|300)[ -]*pack\M','i'))[1],
+     (regexp_match(sku,'^jp[-_ ]?(50|100|150|200|300)$','i'))[1],'-1')::integer
+ end
+$$;
+revoke all on function store_internal.staging_pack_size(text,text,text,text) from public,anon,authenticated;
+
+create function public.staging_mixed_save_quote(p_id uuid,p_fingerprint text,p_address jsonb,p_items jsonb,p_parcels jsonb,p_rates jsonb)
+returns void language plpgsql security definer set search_path='' as $$
+begin
+ if p_id is null or jsonb_typeof(p_address) is distinct from 'object'
+ or jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 50
+ or jsonb_typeof(p_rates) is distinct from 'array' or jsonb_array_length(p_rates) not between 1 and 50
+ or jsonb_typeof(p_parcels) is distinct from 'array' or jsonb_array_length(p_parcels) not between 1 and 8
+ then raise exception 'Invalid mixed staging quote'; end if;
+ insert into store_internal.staging_mixed_quotes(id,cart_fingerprint,address,items,parcel,rates,expires_at)
+ values(p_id,p_fingerprint,p_address,p_items,p_parcels,p_rates,now()+interval '15 minutes');
+end $$;
+
+create function public.staging_mixed_reserve(p_id uuid,p_token uuid,p_user uuid,p_quote uuid,p_fingerprint text,p_rate text,p_policy text,p_ack boolean,p_language text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare a store_internal.staging_checkout_attempts%rowtype; q store_internal.staging_mixed_quotes%rowtype;
+ rate jsonb; item jsonb; p public.products%rowtype; email text; pack integer; cents integer; qty integer;
+ pieces bigint:=0; subtotal bigint:=0; stock integer; reserved bigint; individual_reserved bigint;
+ snapshot jsonb:='[]'::jsonb; seen text[]:='{}';
+begin
+ -- Same attempt token row lock as the fixed reservation path.
+ select * into a from store_internal.staging_checkout_attempts where id=p_id for update;
+ if not found or a.state<>'creating' or a.preflight_token is distinct from p_token
+ or a.checkout_params is not null or a.stripe_session_id is not null
+ or a.policy_version is distinct from p_policy or a.policy_language is distinct from p_language
+ or (a.mode='guest' and p_user is not null) or (a.mode='account' and p_user is distinct from a.actor_id)
+ or exists(select 1 from store_internal.staging_orders where id=p_id)
+ or exists(select 1 from store_internal.staging_test_holds where order_id=p_id)
+ then raise exception 'Checkout claim requires reconciliation'; end if;
+ select * into strict q from store_internal.staging_mixed_quotes where id=p_quote for update;
+ if q.used_order_id is not null or q.expires_at<=now() or q.cart_fingerprint is distinct from p_fingerprint then raise exception 'Quote unavailable'; end if;
+ select x into strict rate from jsonb_array_elements(q.rates) x where x->>'rate_id'=p_rate;
+ if coalesce((rate->>'cents')::integer,0) not between 1 and 50000
+ or coalesce(rate->>'carrier','') not in ('UPS','USPS') then raise exception 'Invalid shipping rate'; end if;
+ if p_user is null then email:='cope-test-guest@example.com';
+ else select u.email into email from auth.users u join public.staging_customer_access c on c.user_id=u.id
+ where u.id=p_user and u.email_confirmed_at is not null;
+ if email is null then raise exception 'Verified staging account required'; end if; end if;
+ -- Reservation and settlement both serialize through the existing shared stock row.
+ select on_hand_pieces into strict stock from store_internal.staging_test_stock where sku='jp-100' for update;
+ select coalesce(sum(h.pieces),0) into reserved from store_internal.staging_test_holds h where h.state='reserved';
+ for item in select x from jsonb_array_elements(q.items) x order by x->>'sku' loop
+   if item->>'sku' is null or item->>'sku'=any(seen) then raise exception 'Invalid or duplicate SKU'; end if;
+   seen:=array_append(seen,item->>'sku');
+   if jsonb_typeof(item->'quantity') is distinct from 'number' or (item->>'quantity') !~ '^[1-9][0-9]{0,5}$' then raise exception 'Invalid quantity'; end if;
+   qty:=(item->>'quantity')::integer;
+   if qty>100000 then raise exception 'Invalid quantity'; end if;
+   select * into strict p from public.products where sku=item->>'sku' and active and not out_of_stock for update;
+   pack:=store_internal.staging_pack_size(p.sku,p.name,p.category,p.description);
+   cents:=round(p.price*100)::integer;
+   if pack<0 or cents<1 or (item->>'pieces_per_pack')::integer is distinct from pack
+   or (item->>'unit_cents')::integer is distinct from cents then raise exception 'Catalog changed; request a fresh quote'; end if;
+   if pack=0 then
+    select coalesce(sum(i.quantity),0) into individual_reserved from store_internal.staging_individual_holds i
+    join store_internal.staging_test_holds h on h.order_id=i.order_id where i.sku=p.sku and h.state='reserved';
+    if qty>p.stock_quantity-individual_reserved then raise exception 'Insufficient individual stock'; end if;
+   end if;
+   pieces:=pieces+pack::bigint*qty; subtotal:=subtotal+cents::bigint*qty;
+   snapshot:=snapshot||jsonb_build_array(jsonb_build_object('sku',p.sku,'name',p.name,'quantity',qty,'pieces_per_pack',pack,'unit_cents',cents,'unit_price_cents',cents));
+ end loop;
+ if pieces>1000000 or pieces>stock-reserved or subtotal not between 50 and 99999999 then raise exception 'Invalid total or insufficient shared stock'; end if;
+ perform store_internal.stage_create_order(p_id,p_user,email,snapshot,subtotal::integer,(rate->>'cents')::integer,p_policy,p_ack,p_language);
+ insert into store_internal.staging_test_holds(order_id,sku,pieces,checkout_kind) values(p_id,'jp-100',pieces::integer,'mixed');
+ insert into store_internal.staging_individual_holds(order_id,sku,quantity)
+ select p_id,x->>'sku',(x->>'quantity')::integer from jsonb_array_elements(snapshot) x where (x->>'pieces_per_pack')::integer=0;
+ update store_internal.staging_mixed_quotes set used_order_id=p_id where id=p_quote;
+ return jsonb_build_object('order_id',p_id,'items',snapshot,'subtotal_cents',subtotal,'shipping_cents',(rate->>'cents')::integer,
+  'shipping_service',(rate->>'carrier')||' '||(rate->>'service'),'address',q.address,'cart_fingerprint',q.cart_fingerprint);
+end $$;
+
+-- Preserve concurrent owner edits: an outstanding individual reservation prevents
+-- deletion/renaming or reducing a product's stock below outstanding holds.
+create function store_internal.staging_guard_reserved_stock()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare held bigint;
+begin
+ select coalesce(sum(i.quantity),0) into held from store_internal.staging_individual_holds i
+ join store_internal.staging_test_holds h on h.order_id=i.order_id where i.sku=old.sku and h.state='reserved';
+ if tg_op='DELETE' then
+  if held>0 then raise exception 'Reserved product cannot be removed'; end if;
+  return old;
+ end if;
+ if held>0 and (new.sku is distinct from old.sku or new.stock_quantity<held) then raise exception 'Reserved product stock cannot be changed below holds'; end if;
+ return new;
+end $$;
+revoke all on function store_internal.staging_guard_reserved_stock() from public,anon,authenticated;
+create trigger staging_guard_reserved_stock before update or delete on public.products
+ for each row execute function store_internal.staging_guard_reserved_stock();
+
+create function public.staging_mixed_apply_event(p_event text,p_order uuid,p_session text,p_outcome text,p_subtotal integer,p_shipping integer,p_tax integer)
+returns text language plpgsql security definer set search_path='' as $$
+declare h store_internal.staging_test_holds%rowtype; o store_internal.staging_orders%rowtype; prior store_internal.staging_test_events%rowtype;
+ individual record; total bigint;
+begin
+ if p_event is null or p_event !~ '^evt_[A-Za-z0-9_]+$' or p_session is null or p_session !~ '^cs_test_[A-Za-z0-9_]+$'
+ or p_outcome is null or p_outcome not in ('paid','expired') or p_subtotal is null or p_shipping is null or p_tax is null or p_tax<0 then raise exception 'Invalid mixed event'; end if;
+ total:=p_subtotal::bigint+p_shipping+p_tax; if total not between 1 and 2147483647 then raise exception 'Invalid total'; end if;
+ perform 1 from store_internal.staging_test_stock where sku='jp-100' for update;
+ select * into strict h from store_internal.staging_test_holds where order_id=p_order for update;
+ select * into strict o from store_internal.staging_orders where id=p_order for update;
+ if h.checkout_kind<>'mixed' or h.session_id is distinct from p_session or o.stripe_test_session_id is distinct from p_session
+ or o.subtotal_cents<>p_subtotal or o.shipping_cents<>p_shipping then raise exception 'Session or amount mismatch'; end if;
+ select * into prior from store_internal.staging_test_events where event_id=p_event;
+ if found then
+  if prior.order_id<>p_order or prior.session_id<>p_session or prior.outcome<>p_outcome or prior.total_cents<>total or o.tax_cents<>p_tax
+  then raise exception 'Conflicting event'; end if;
+  return 'duplicate';
+ end if;
+ if ((h.state='deducted' and o.status='paid' and p_outcome='paid') or (h.state='released' and o.status='expired' and p_outcome='expired')) and o.tax_cents=p_tax then
+  insert into store_internal.staging_test_events(event_id,order_id,session_id,outcome,total_cents) values(p_event,p_order,p_session,p_outcome,total);
+  return 'already settled';
+ end if;
+ if h.state<>'reserved' or o.status<>'pending' then raise exception 'Conflicting terminal state'; end if;
+ if p_outcome='paid' then
+  update store_internal.staging_test_stock set on_hand_pieces=on_hand_pieces-h.pieces where sku=h.sku and on_hand_pieces>=h.pieces;
+  if not found then raise exception 'Shared stock underflow'; end if;
+  -- Mark parent hold before decrement; reserved-stock trigger counts other holds.
+  update store_internal.staging_test_holds set state='deducted' where order_id=p_order;
+  for individual in select sku,quantity from store_internal.staging_individual_holds where order_id=p_order order by sku loop
+   update public.products set stock_quantity=stock_quantity-individual.quantity where sku=individual.sku and stock_quantity>=individual.quantity;
+   if not found then raise exception 'Individual stock underflow'; end if;
+  end loop;
+  update store_internal.staging_orders set status='paid',paid_at=now(),tax_cents=p_tax where id=p_order;
+ else
+  update store_internal.staging_test_holds set state='released' where order_id=p_order;
+  update store_internal.staging_orders set status='expired',tax_cents=p_tax where id=p_order;
+ end if;
+ insert into store_internal.staging_test_events(event_id,order_id,session_id,outcome,total_cents) values(p_event,p_order,p_session,p_outcome,total);
+ return p_outcome;
+end $$;
+revoke all on function public.staging_mixed_save_quote(uuid,text,jsonb,jsonb,jsonb,jsonb),public.staging_mixed_reserve(uuid,uuid,uuid,uuid,text,text,text,boolean,text),public.staging_mixed_apply_event(text,uuid,text,text,integer,integer,integer) from public,anon,authenticated;
+grant execute on function public.staging_mixed_save_quote(uuid,text,jsonb,jsonb,jsonb,jsonb),public.staging_mixed_reserve(uuid,uuid,uuid,uuid,text,text,text,boolean,text),public.staging_mixed_apply_event(text,uuid,text,text,integer,integer,integer) to service_role;
+-- The existing fixed-cart workers must never settle or reuse a mixed order.
+CREATE OR REPLACE FUNCTION public.staging_test_reserve(p_order uuid, p_user uuid, p_shipping integer, p_policy text, p_ack boolean, p_language text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare stock integer; reserved integer; unit_price integer; label text; email text; h store_internal.staging_test_holds%rowtype; o store_internal.staging_orders%rowtype;
+begin
+ if p_order is null or p_shipping is null or p_shipping<=0 or p_shipping>50000 then raise exception 'Invalid test checkout'; end if;
+ if p_user is null then email:='cope-test-guest@example.com';
+ else select u.email into email from auth.users u join public.staging_customer_access a on a.user_id=u.id
+ where u.id=p_user and u.email_confirmed_at is not null;
+ if email is null then raise exception 'Verified staging account required'; end if; end if;
+ select round(price*100)::int,name into strict unit_price,label from public.products
+ where sku='jp-100' and active and not out_of_stock;
+ if unit_price<50 or unit_price>10000 then raise exception 'Invalid test catalog price'; end if;
+ select on_hand_pieces into strict stock from store_internal.staging_test_stock where sku='jp-100' for update;
+ select coalesce(sum(pieces),0)::int into reserved from store_internal.staging_test_holds where sku='jp-100' and state='reserved';
+ -- Idempotent retry only for the exact still-pending unbound reservation.
+ select * into h from store_internal.staging_test_holds where order_id=p_order for update;
+ if found then
+  select * into strict o from store_internal.staging_orders where id=p_order for update;
+  if h.checkout_kind<>'fixed' or h.state<>'reserved' or h.session_id is not null or o.stripe_test_session_id is not null or o.status<>'pending'
+     or o.user_id is distinct from p_user or o.customer_email is distinct from email
+     or o.subtotal_cents<>unit_price or o.shipping_cents<>p_shipping or o.tax_cents<>0
+     or p_ack is distinct from true or not exists(select 1 from store_internal.staging_policy_acceptances a
+       join store_internal.staging_policy_versions v on v.version=a.policy_version
+       where a.order_id=p_order and a.policy_version=p_policy and a.policy_language=p_language and v.active)
+  then raise exception 'Existing reservation requires manual reconciliation'; end if;
+  return jsonb_build_object('order_id',p_order,'subtotal_cents',unit_price,'shipping_cents',p_shipping,'total_cents',unit_price+p_shipping,'available_pieces',stock-reserved);
+ end if;
+ if stock-reserved<100 then raise exception 'Insufficient isolated staging stock'; end if;
+ perform store_internal.stage_create_order(p_order,p_user,email,
+ jsonb_build_array(jsonb_build_object('sku','jp-100','name',label,'quantity',1,'unit_price_cents',unit_price,'pieces_per_pack',100)),
+ unit_price,p_shipping,p_policy,p_ack,p_language);
+ insert into store_internal.staging_test_holds(order_id,sku,pieces) values(p_order,'jp-100',100);
+ return jsonb_build_object('order_id',p_order,'subtotal_cents',unit_price,'shipping_cents',p_shipping,'total_cents',unit_price+p_shipping,'available_pieces',stock-reserved-100);
+end $function$
+;
+CREATE OR REPLACE FUNCTION public.staging_test_apply_event(p_event text, p_order uuid, p_session text, p_outcome text, p_total integer)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare h store_internal.staging_test_holds%rowtype; o store_internal.staging_orders%rowtype; prior store_internal.staging_test_events%rowtype;
+begin
+ if p_event is null or p_event !~ '^evt_[A-Za-z0-9_]+$' or p_session is null or p_session !~ '^cs_test_[A-Za-z0-9_]+$'
+ or p_outcome is null or p_outcome not in ('paid','expired') or p_total is null then raise exception 'Invalid test event'; end if;
+ -- Consistent lock ordering: stock, hold, order.
+ perform 1 from store_internal.staging_test_stock where sku='jp-100' for update;
+ select * into strict h from store_internal.staging_test_holds where order_id=p_order for update;
+ select * into strict o from store_internal.staging_orders where id=p_order for update;
+ if h.checkout_kind<>'fixed' or h.session_id is distinct from p_session or o.stripe_test_session_id is distinct from p_session
+ or p_total<>o.subtotal_cents+o.shipping_cents+o.tax_cents then raise exception 'Session or amount mismatch'; end if;
+ select * into prior from store_internal.staging_test_events where event_id=p_event;
+ if found then
+  if prior.order_id<>p_order or prior.session_id<>p_session or prior.outcome<>p_outcome or prior.total_cents<>p_total then raise exception 'Conflicting event'; end if;
+  return 'duplicate';
+ end if;
+ if (h.state='deducted' and o.status='paid' and p_outcome='paid') or (h.state='released' and o.status='expired' and p_outcome='expired') then
+  insert into store_internal.staging_test_events(event_id,order_id,session_id,outcome,total_cents) values(p_event,p_order,p_session,p_outcome,p_total);
+  return 'already settled';
+ end if;
+ if h.state<>'reserved' or o.status<>'pending' then raise exception 'Conflicting terminal state'; end if;
+ if p_outcome='paid' then
+  update store_internal.staging_test_stock set on_hand_pieces=on_hand_pieces-h.pieces where sku=h.sku and on_hand_pieces>=h.pieces;
+  if not found then raise exception 'Isolated stock underflow'; end if;
+  update store_internal.staging_test_holds set state='deducted' where order_id=p_order;
+  update store_internal.staging_orders set status='paid',paid_at=now() where id=p_order;
+ else
+  -- Only provider-confirmed expiry, not a local clock, may release a bound reservation.
+  update store_internal.staging_test_holds set state='released' where order_id=p_order;
+  update store_internal.staging_orders set status='expired' where id=p_order;
+ end if;
+ insert into store_internal.staging_test_events(event_id,order_id,session_id,outcome,total_cents) values(p_event,p_order,p_session,p_outcome,p_total);
+ return p_outcome;
+end $function$
+;
+-- Existing fixed snapshot takes the 32-character Shippo ID. Mixed quotes use
+-- a server-generated UUID; preserve the fixed path and validate the mixed bind.
+alter table store_internal.staging_checkout_attempts drop constraint staging_checkout_attempts_shipping_rate_id_check;
+alter table store_internal.staging_checkout_attempts add constraint staging_checkout_attempts_shipping_rate_id_check
+check(shipping_rate_id is null or shipping_rate_id ~ '^[a-f0-9]{32}$' or shipping_rate_id ~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$');
+create function public.staging_mixed_snapshot(p_id uuid,p_token uuid,p_rate text,p_cents integer,p_params text)
+returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ perform 1 from store_internal.staging_checkout_attempts where id=p_id and state='creating' and preflight_token=p_token for update;
+ if not found then return false; end if;
+ if not exists(select 1 from store_internal.staging_test_holds h join store_internal.staging_orders o on o.id=h.order_id
+ join store_internal.staging_mixed_quotes q on q.used_order_id=o.id
+ cross join lateral jsonb_array_elements(q.rates) r
+ where h.order_id=p_id and h.checkout_kind='mixed' and h.state='reserved' and h.session_id is null
+ and o.status='pending' and o.stripe_test_session_id is null and o.shipping_cents=p_cents and r->>'rate_id'=p_rate and (r->>'cents')::integer=p_cents)
+ then return false; end if;
+ return public.staging_checkout_attempt_snapshot(p_id,p_token,p_rate,p_cents,p_params);
+end $$;
+revoke all on function public.staging_mixed_snapshot(uuid,uuid,text,integer,text) from public,anon,authenticated;
+grant execute on function public.staging_mixed_snapshot(uuid,uuid,text,integer,text) to service_role;
+commit;
