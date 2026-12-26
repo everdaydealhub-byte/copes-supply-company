@@ -35,7 +35,7 @@ export async function handle(req,env,fetcher=fetch){
   if(object.metadata?.staging_harness===MIXED_MODE){
    const id=s.metadata?.staging_order_id,outcome=event.type==="checkout.session.completed"?"paid":"expired";
    if(s.id!==object.id||s.metadata?.staging_harness!==MIXED_MODE||!uuid(id)||id!==object.metadata?.staging_order_id||
-    ["staging_harness","staging_order_id","staging_quote_id","staging_paid_rate_id","policy_version","policy_language","shipping_service","test_only","cope_address_locked"].some(k=>s.metadata?.[k]!==object.metadata?.[k])||
+    ["staging_harness","staging_order_id","staging_quote_id","staging_paid_rate_id","policy_version","policy_language","shipping_service","test_only","cope_address_locked","staging_auto_mail"].some(k=>s.metadata?.[k]!==object.metadata?.[k])||
     (outcome==="paid"&&(s.status!=="complete"||s.payment_status!=="paid"))||(outcome==="expired"&&(s.status!=="expired"||s.payment_status!=="unpaid")))return reply(409,"Mixed session or event mismatch");
    try{
     const {rpc,stripe}=mixedServices(env,fetcher);
@@ -46,6 +46,12 @@ export async function handle(req,env,fetcher=fetch){
     if(c.state!=="terminal"&&await rpc("staging_checkout_attempt_terminal",{p_id:id,p_session:s.id})!==true){
      const current=await rpc("staging_mixed_payment_context",{p_id:id});
      if(current?.state!=="terminal"||current.session_id!==s.id)return reply(503,"Settlement recorded; attempt reconciliation required");
+    }
+    if(outcome==="paid"){
+     const service=env("SUPABASE_SERVICE_ROLE_KEY")||"";
+     const sent=await fetcher(STAGE+"/functions/v1/staging-auto-mail",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify({action:"dispatch",order_id:id}),signal:AbortSignal.timeout(25000)});
+     if(!sent.ok)return reply(503,"Payment settled; mail dispatch requires reconciliation");
+     const mail=await sent.json();if(mail.test_only!==true||mail.review>0)return reply(503,"Payment settled; test mail requires review");
     }
     return reply(200,result);
    }catch{return reply(503,"Mixed lifecycle unavailable; retry required");}
