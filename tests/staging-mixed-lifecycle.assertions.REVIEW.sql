@@ -38,6 +38,13 @@ begin
  if public.staging_mixed_snapshot(id1,token1,rate_id,655,'fixture_wrong') then raise exception 'Mismatched shipping snapshot accepted';end if;
  if not public.staging_mixed_snapshot(id1,token1,rate_id,656,'fixture_guest') then raise exception 'Guest snapshot failed';end if;
  if not public.staging_mixed_snapshot(id2,token2,rate_id,656,'fixture_account') then raise exception 'Account snapshot failed';end if;
+ result:=public.staging_mixed_payment_context(id1);
+ if result->>'order_id' is distinct from id1::text or result->>'quote_id' is distinct from q1::text
+ or result->>'checkout_params' is distinct from 'fixture_guest' or result->'rate'->>'rate_id' is distinct from rate_id
+ or (result->>'subtotal_cents')::integer is distinct from 3297 or (result->>'shipping_cents')::integer is distinct from 656
+ or jsonb_array_length(result->'items') is distinct from 2 or result->>'hold_state' is distinct from 'reserved'
+ then raise exception 'Mixed payment context does not match saved checkout'; end if;
+ if has_function_privilege('anon','public.staging_mixed_payment_context(uuid)','execute') or has_function_privilege('authenticated','public.staging_mixed_payment_context(uuid)','execute') or not has_function_privilege('service_role','public.staging_mixed_payment_context(uuid)','execute') then raise exception 'Mixed payment context has incorrect grants'; end if;
  perform public.staging_auto_mail_enable(id1);perform public.staging_auto_mail_enable(id2);
  perform public.staging_checkout_attempt_bind(id1,'cs_test_fixture_mixed_20261226_1');
  perform public.staging_checkout_attempt_bind(id2,'cs_test_fixture_mixed_20261226_2');
