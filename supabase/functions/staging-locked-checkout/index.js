@@ -9,28 +9,25 @@ const cases={
  tn:{items:[{sku:"jp-100",quantity:2},{sku:blade,quantity:1}],address:{name:"STAGING TEST ONLY",line1:"200 4th Ave N",line2:"",city:"Nashville",state:"TN",postal_code:"37219",country:"US"},carrier:"USPS"},
  interstate:{items:[{sku:"jp-300",quantity:1},{sku:"jp-200",quantity:1},{sku:blade,quantity:1}],address:{name:"STAGING TEST ONLY",line1:"1 Dr Carlton B Goodlett Pl",line2:"",city:"San Francisco",state:"CA",postal_code:"94102",country:"US"},carrier:"UPS"}};
 function price(requested,products,stock){
- const items=[];const seen=new Set();let pieces=0,jointSubtotal=0,otherSubtotal=0;
+ const items=[];const seen=new Set();let pieces=0,subtotal=0;
  for(const item of requested){
   if(typeof item?.sku!=="string"||seen.has(item.sku)||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>100000)return out({error:"Invalid cart quantity"},400);
   seen.add(item.sku);const p=products.find((x)=>x.sku===item.sku);if(!p)return out({error:"Product unavailable"},409);
   const joint=/joint.?protect/i.test([p.sku,p.name,p.category,p.description].join(" "))||/^jp[-_ ]/i.test(p.sku);
   const match=(p.name+" "+p.sku).match(/\b(50|100|150|200|300)\s*[- ]?\s*pack\b/i)||p.sku.match(/^jp[-_ ]?(50|100|150|200|300)$/i);
-  const bulk=joint&&(/^jp-500$/i.test(p.sku)?500:/minimum purchase of 1000/i.test(p.name)?1000:0);
+  const bulk=joint&&(/^jp-500$/i.test(p.sku)?500:(/^jp[-_ ]*1000$/i.test(p.sku)||/minimum purchase of 1000/i.test(p.name))?1000:0);
   const pack=bulk||(joint&&match?Number(match[1]):0);
   if(joint&&!pack)return out({error:"Custom quote item cannot be checked out"},400);
-  const cents=bulk?bulk*(bulk===1000?9:10):Math.round(Number(p.price)*100);
+  const cents=Math.round(Number(p.price)*100);
   if(!Number.isSafeInteger(cents)||cents<=0||(!pack&&item.quantity>p.stock_quantity))return out({error:"Invalid price or insufficient stock"},409);
-  const q=item.quantity;pieces+=pack*q;if(pack)jointSubtotal+=cents*q;else otherSubtotal+=cents*q;
+  const q=item.quantity;pieces+=pack*q;subtotal+=cents*q;
   items.push({sku:p.sku,name:bulk?bulk+"-piece bulk joint protectors":p.name,quantity:q,pieces_per_pack:pack,unit_cents:cents});
  }
  if(pieces>stock)return out({error:"Not enough protectors in shared stock"},409);
- const rate=pieces>=1000?9:pieces>=500?10:0;
- const savings=rate?Math.max(0,jointSubtotal-pieces*rate):0;
- const subtotal=jointSubtotal+otherSubtotal-savings;
  if(!Number.isSafeInteger(subtotal)||subtotal<50||subtotal>99999999)return out({error:"Cart total outside limits"},400);
 
 const fingerprint=JSON.stringify(items.map(i=>[i.sku,i.quantity,i.pieces_per_pack,i.unit_cents]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
- return {items,pieces,rate,jointSubtotal,savings,subtotal,fingerprint};
+ return {items,pieces,subtotal,fingerprint};
 }
 export async function handle(req,env,fetcher=fetch){
  const service=env("SUPABASE_SERVICE_ROLE_KEY")||"";let modern="";try{modern=JSON.parse(env("SUPABASE_SECRET_KEYS")||"{}").default||""}catch{}
@@ -59,7 +56,7 @@ export async function handle(req,env,fetcher=fetch){
  if(session.livemode!==false||session.customer!==customer.id||session.metadata?.test_only!=="true"||session.metadata?.cope_address_locked!=="true"||session.shipping_address_collection!==null||session.amount_subtotal!==q.subtotal||session.total_details?.amount_shipping!==selected.cents||session.automatic_tax?.enabled!==true)throw Error("Checkout session mismatch");
  const tax=session.total_details?.amount_tax, total=session.amount_total;
  if(!Number.isSafeInteger(tax)||tax<0||total!==q.subtotal+selected.cents+tax)throw Error("Tax totals mismatch");
- const result={case:input.case,test_only:true,items:q.items.map(i=>({name:i.name,quantity:i.quantity,unit_cents:i.unit_cents})),pieces:q.pieces,savings_cents:q.savings,subtotal_cents:q.subtotal,shipping_cents:selected.cents,carrier:selected.carrier,parcel_count:parcels.length,parcel_cents:selected.parcel_rates.map(p=>p.cents),tax_cents:tax,total_cents:total,tax_status:session.automatic_tax.status,active_states:reg.data.map(x=>x.country_options?.us?.state||x.country),address_locked:true,registration_changed:false,payment_processed:false,no_database_writes:true};
+ const result={case:input.case,test_only:true,items:q.items.map(i=>({name:i.name,quantity:i.quantity,unit_cents:i.unit_cents})),pieces:q.pieces,savings_cents:0,subtotal_cents:q.subtotal,shipping_cents:selected.cents,carrier:selected.carrier,parcel_count:parcels.length,parcel_cents:selected.parcel_rates.map(p=>p.cents),tax_cents:tax,total_cents:total,tax_status:session.automatic_tax.status,active_states:reg.data.map(x=>x.country_options?.us?.state||x.country),address_locked:true,registration_changed:false,payment_processed:false,no_database_writes:true};
  const expired=await call("checkout/sessions/"+encodeURIComponent(session.id)+"/expire",new URLSearchParams());
  if(expired.status!=="expired"||expired.payment_status==="paid")throw Error("Test expiry not verified");
  return out({...result,session_expired:true});

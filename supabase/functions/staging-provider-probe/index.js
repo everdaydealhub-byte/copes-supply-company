@@ -16,6 +16,39 @@ async function stripe(path,options={}){
  const res=await fetch("https://api.stripe.com/v1/"+path,{...options,headers:{Authorization:"Bearer "+stripeKey(),...(options.headers||{})},signal:AbortSignal.timeout(15000)});
  if(!res.ok)fail();const data=await res.json();if(data.livemode!==false)fail();return data;
 }
+function matchesLinkedSession(session,params,order){
+ if(params.get("metadata[staging_harness]")!=="linked-test-v2")return false;
+ const metadata=session.metadata||{};
+ const indexes=new Set();
+ for(const [key] of params){
+  if(!key.startsWith("line_items["))continue;
+  const match=key.match(/^line_items\[(0|[1-9]\d*)\]\[(?:quantity|price_data\]\[(?:currency|unit_amount|tax_behavior|product_data\]\[name))\]$/);
+  if(!match||Number(match[1])>=40)return false;
+  indexes.add(Number(match[1]));
+ }
+ if(!indexes.size)return false;
+ let subtotal=0;
+ for(let i=0;i<indexes.size;i++){
+  if(!indexes.has(i))return false;
+  const prefix="line_items["+i+"]",amountKey=prefix+"[price_data][unit_amount]",quantityKey=prefix+"[quantity]",currencyKey=prefix+"[price_data][currency]";
+  if(params.getAll(amountKey).length!==1||params.getAll(quantityKey).length!==1||params.getAll(currencyKey).length!==1||params.get(currencyKey)!=="usd")return false;
+  const amount=params.get(amountKey),quantity=params.get(quantityKey);
+  if(!/^[1-9]\d*$/.test(amount)||!/^[1-9]\d*$/.test(quantity))return false;
+  subtotal+=Number(amount)*Number(quantity);
+  if(!Number.isSafeInteger(subtotal))return false;
+ }
+ const shippingKey="shipping_options[0][shipping_rate_data][fixed_amount][amount]";
+ const shipping=params.get(shippingKey);
+ if(params.getAll(shippingKey).length!==1||!/^[1-9]\d*$/.test(shipping)||!Number.isSafeInteger(Number(shipping))||!Number.isSafeInteger(subtotal+Number(shipping)))return false;
+ return /^cs_test_[A-Za-z0-9_]+$/.test(session.id||"")&&session.client_reference_id===order&&session.currency==="usd"&&
+  ["staging_harness","staging_order_id","policy_version","policy_language","shipping_service","staging_auto_mail","staging_paid_rate_id"].every(k=>(metadata[k]??null)===(params.get("metadata["+k+"]")??null))&&
+  session.amount_subtotal===subtotal&&session.amount_total===subtotal+Number(shipping);
+}
+function validLinkedUrl(session){
+ if(typeof session.url!=="string")return false;
+ const url=new URL(session.url);
+ return url.origin==="https://checkout.stripe.com"&&!url.username&&!url.password&&url.pathname.includes(session.id);
+}
 async function mailRpc(service,name,body){
  const r=await fetch(STAGE+"/rest/v1/rpc/"+name,{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
  if(!r.ok)fail();return r.json();
@@ -137,16 +170,36 @@ Deno.serve(async req=>{
    const mailed=await dispatchMail(service,input.order_id);
    return reply({test_only:true,fixture,status:input.status,mail:mailed},mailed?200:503);
   }
-  // Staging only: reserve or resume an exact unbound isolated order before requesting Stripe.
+  // Staging only: an ambiguous create/bind remains blocked for reconciliation.
   if(input.action==="checkout-create-linked"){
    if(input.confirm_test_only!==true||input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||!["guest","account"].includes(input.mode))return safeErr("Explicit test-only consent and current policy required.");
    const isUuid=v=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
-   if(!isUuid(input.order_id)||(input.mode==="account"&&!isUuid(input.user_id))||(input.mode==="guest"&&input.user_id!=null))return safeErr("Unique staging order ID and verified account ID required when applicable.");
+   if(!isUuid(input.order_id)||!isUuid(input.tester_id)||(input.mode==="account"&&input.user_id!==input.tester_id)||(input.mode==="guest"&&input.user_id!=null))return safeErr("Unique staging order ID and verified tester required.");
    if(!stripeReady()||!shippoReady())return safeErr("Test providers required.",503);
-   const p=await product(service),rate=(await quote(true))[0];if(!rate||!/^[a-f0-9]{32}$/i.test(rate.rate_id||""))return safeErr("No eligible test rate.",503);
-   const order=input.order_id;
    const rpc=async(name,body)=>{const r=await fetch(STAGE+"/rest/v1/rpc/"+name,{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});if(!r.ok)fail();return r.status===204?null:r.json();};
-   const reserved=await rpc("staging_test_reserve",{p_order:order,p_user:input.mode==="account"?input.user_id:null,p_shipping:rate.cents,p_policy:POLICY,p_ack:true,p_language:input.policy_language});
+   const attempt=await rpc("staging_checkout_attempt_begin",{p_id:input.order_id,p_actor:input.tester_id,p_mode:input.mode,p_policy:POLICY,p_language:input.policy_language});
+   const order=attempt.id;
+   if(!isUuid(order))fail();
+   if(attempt.state==="terminal")return reply({test_only:true,order_id:order,state:"terminal"});
+   if(!attempt.created){
+    if(attempt.state!=="ready"||!/^cs_test_[A-Za-z0-9_]+$/.test(attempt.session_id||"")||attempt.bound_session!==attempt.session_id||attempt.hold_session!==attempt.session_id||typeof attempt.checkout_params!=="string")return safeErr("Checkout requires reconciliation; do not start a new attempt.",409);
+    const saved=new URLSearchParams(attempt.checkout_params);
+    const session=await stripe("checkout/sessions/"+encodeURIComponent(attempt.session_id));
+    if(session.id!==attempt.session_id||!matchesLinkedSession(session,saved,order))return safeErr("Checkout verification requires reconciliation.",409);
+    if(session.status==="open"&&session.payment_status==="unpaid"&&attempt.order_status==="pending"&&attempt.hold_state==="reserved"&&validLinkedUrl(session))return reply({test_only:true,order_id:order,state:"ready",mode:input.mode,session_id:session.id,checkout_url:session.url,total_cents:session.amount_total});
+    if(((session.status==="complete"&&session.payment_status==="paid"&&["paid","refunded"].includes(attempt.order_status)&&attempt.hold_state==="deducted")||(session.status==="expired"&&session.payment_status==="unpaid"&&attempt.order_status==="expired"&&attempt.hold_state==="released"))&&await rpc("staging_checkout_attempt_terminal",{p_id:order,p_session:session.id})===true)return reply({test_only:true,order_id:order,state:"terminal"});
+    return safeErr("Checkout is pending settlement or requires reconciliation; do not start a new attempt.",409);
+   }
+   if(!isUuid(attempt.preflight_token))fail();
+   let p,rate;
+   try{
+    p=await product(service);rate=(await quote(true))[0];
+    if(!rate||!/^[a-f0-9]{32}$/i.test(rate.rate_id||""))fail();
+   }catch{
+    if(await rpc("staging_checkout_attempt_preflight_retry",{p_id:order,p_token:attempt.preflight_token})!==true)return safeErr("Checkout requires reconciliation; do not start a new attempt.",409);
+    return reply({test_only:true,order_id:order,state:"retryable"});
+   }
+   const reserved=await rpc("staging_checkout_attempt_reserve",{p_order:order,p_token:attempt.preflight_token,p_user:input.mode==="account"?input.user_id:null,p_shipping:rate.cents,p_policy:POLICY,p_ack:true,p_language:input.policy_language});
    if(reserved.order_id!==order||reserved.subtotal_cents!==p.cents||reserved.shipping_cents!==rate.cents||reserved.total_cents!==p.cents+rate.cents)fail();
    const body=new URLSearchParams({mode:"payment","allowed_payment_method_types[0]":"card",success_url:PREVIEW+"/?test_checkout_return=1",cancel_url:PREVIEW+"/?test_checkout_cancelled=1",customer_email:"cope-test-guest@example.com",client_reference_id:order,"metadata[staging_harness]":"linked-test-v2","metadata[staging_order_id]":order,"metadata[policy_version]":POLICY,"metadata[policy_language]":input.policy_language,"metadata[shipping_service]":rate.provider+" "+rate.service,"line_items[0][price_data][currency]":"usd","line_items[0][price_data][product_data][name]":"STAGING TEST ONLY — "+p.name,"line_items[0][price_data][unit_amount]":String(p.cents),"line_items[0][quantity]":"1","shipping_options[0][shipping_rate_data][type]":"fixed_amount","shipping_options[0][shipping_rate_data][display_name]":"TEST "+rate.provider+" "+rate.service,"shipping_options[0][shipping_rate_data][fixed_amount][currency]":"usd","shipping_options[0][shipping_rate_data][fixed_amount][amount]":String(rate.cents)});
    try{
@@ -155,11 +208,22 @@ Deno.serve(async req=>{
      body.set("metadata[staging_auto_mail]","true");
      body.set("metadata[staging_paid_rate_id]",rate.rate_id);
     }
+    if(await rpc("staging_checkout_attempt_snapshot",{p_id:order,p_token:attempt.preflight_token,p_rate:rate.rate_id,p_cents:rate.cents,p_params:body.toString()})!==true)fail();
     const session=await stripe("checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"staging-linked-v2-"+order},body});
-    if(typeof session.id!=="string"||!/^cs_test_[A-Za-z0-9_]+$/.test(session.id)||typeof session.url!=="string"||new URL(session.url).origin!=="https://checkout.stripe.com"||session.amount_subtotal!==p.cents||session.amount_total!==reserved.total_cents)fail();
-    await rpc("staging_test_bind",{p_order:order,p_session:session.id});
-    return reply({test_only:true,order_id:order,mode:input.mode,session_id:session.id,checkout_url:session.url,total_cents:reserved.total_cents,available_pieces:reserved.available_pieces,notice:"Isolated synthetic inventory only. Signed webhook required for settlement."});
+    if(!matchesLinkedSession(session,body,order)||session.status!=="open"||session.payment_status!=="unpaid"||!validLinkedUrl(session)||session.amount_subtotal!==p.cents||session.amount_total!==reserved.total_cents)fail();
+    if(await rpc("staging_checkout_attempt_bind",{p_id:order,p_session:session.id})!==true)fail();
+    return reply({test_only:true,order_id:order,state:"ready",mode:input.mode,session_id:session.id,checkout_url:session.url,total_cents:reserved.total_cents,available_pieces:reserved.available_pieces,notice:"Isolated synthetic inventory only. Signed webhook required for settlement."});
    }catch{return reply({error:"Checkout create/bind requires reconciliation; hold intentionally retained.",order_id:order},503);}
+  }
+  if(input.action==="checkout-reconcile-linked"){
+   if(input.confirm_test_only!==true||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(input.order_id||"")||!/^cs_test_[A-Za-z0-9_]+$/.test(input.session_id||""))return safeErr("Explicit staging order and test session required.");
+   const rpc=async(name,body)=>{const r=await fetch(STAGE+"/rest/v1/rpc/"+name,{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});if(!r.ok)fail();return r.json();};
+   const a=await rpc("staging_checkout_attempt_lookup",{p_id:input.order_id});
+   if(!a||a.state!=="creating"||a.order_status!=="pending"||a.hold_state!=="reserved"||typeof a.checkout_params!=="string"||(a.bound_session&&a.bound_session!==input.session_id)||(a.hold_session&&a.hold_session!==input.session_id))return safeErr("Attempt requires manual reconciliation.",409);
+   const session=await stripe("checkout/sessions/"+encodeURIComponent(input.session_id));
+   if(session.id!==input.session_id||!matchesLinkedSession(session,new URLSearchParams(a.checkout_params),input.order_id)||session.status!=="open"||session.payment_status!=="unpaid"||!validLinkedUrl(session))return safeErr("Only the matching open unpaid test session can be reconciled automatically.",409);
+   if(await rpc("staging_checkout_attempt_bind",{p_id:input.order_id,p_session:session.id})!==true)fail();
+   return reply({test_only:true,order_id:input.order_id,state:"ready"});
   }
   if(input.action==="checkout-expire-linked"){
    if(input.confirm_test_only!==true||typeof input.session_id!=="string"||!/^cs_test_[A-Za-z0-9_]+$/.test(input.session_id))return safeErr("Explicit test-only expiration required.");
@@ -169,16 +233,7 @@ Deno.serve(async req=>{
    if(expired.id!==s.id||expired.status!=="expired"||expired.payment_status!=="unpaid")fail();
    return reply({test_only:true,provider_expired:true,notice:"Stripe expiry confirmed; wait for signed webhook to release reservation."});
   }
-  if(input.action==="checkout-create"){
-   if(input.policy_acknowledged!==true||input.policy_version!==POLICY||!["en","es-MX"].includes(input.policy_language)||input.mode!=="guest")return safeErr("Guest test requires current policy acknowledgment.");
-   if(!stripeReady()||!shippoReady())return safeErr("Both test credentials are required.",503);
-   const p=await product(service),rates=await quote(),rate=rates[0];if(!rate)return safeErr("No eligible test shipping rate.",503);
-   const testId=crypto.randomUUID();
-   const body=new URLSearchParams({mode:"payment",success_url:PREVIEW+"/?test_checkout_return=1",cancel_url:PREVIEW+"/?test_checkout_cancelled=1",customer_email:"cope-test-guest@example.com",client_reference_id:testId,"metadata[staging_harness]":"guest-test-v1","metadata[policy_version]":POLICY,"metadata[policy_language]":input.policy_language,"metadata[shipping_service]":rate.provider+" "+rate.service,"line_items[0][price_data][currency]":"usd","line_items[0][price_data][product_data][name]":"TEST ONLY — "+p.name,"line_items[0][price_data][unit_amount]":String(p.cents),"line_items[0][quantity]":"1","shipping_options[0][shipping_rate_data][type]":"fixed_amount","shipping_options[0][shipping_rate_data][display_name]":"TEST "+rate.provider+" "+rate.service,"shipping_options[0][shipping_rate_data][fixed_amount][currency]":"usd","shipping_options[0][shipping_rate_data][fixed_amount][amount]":String(rate.cents)});
-   const session=await stripe("checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"staging-probe-"+testId},body});
-   if(typeof session.id!=="string"||!session.id.startsWith("cs_test_")||typeof session.url!=="string"||new URL(session.url).origin!=="https://checkout.stripe.com"||session.amount_subtotal!==p.cents||session.amount_total!==p.cents+rate.cents)fail();
-   return reply({test_only:true,guest:true,session_id:session.id,checkout_url:session.url,product_cents:p.cents,shipping_cents:rate.cents,total_cents:session.amount_total,policy_version:POLICY,notice:"No tax, packing algorithm, live inventory or webhook tested; no live charge or label."});
-  }
+  if(input.action==="checkout-create")return safeErr("Legacy guest-test-v1 checkout is disabled. Use the protected linked-test-v2 checkout flow.",410);
   if(input.action==="checkout-verify"){
    if(typeof input.session_id!=="string"||!/^cs_test_[A-Za-z0-9_]+$/.test(input.session_id))return safeErr("Test session ID required.");
    const session=await stripe("checkout/sessions/"+encodeURIComponent(input.session_id));

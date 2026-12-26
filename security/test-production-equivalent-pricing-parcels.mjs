@@ -1,6 +1,6 @@
 // Run: node security/test-production-equivalent-pricing-parcels.mjs
 // Read-only offline tests against exact checked-in main-derived source; no network, Supabase or provider calls.
-export function runChecks(checkoutSource, shippingSource, plannerSource, operationsPlannerSource) {
+export function runChecks(checkoutSource, shippingSource, plannerSource, operationsPlannerSource, sandboxSource, stagingSource) {
  let count=0;
  const assert=(condition,message)=>{if(!condition)throw new Error(message);count++};
  const same=(actual,expected,message)=>assert(JSON.stringify(actual)===JSON.stringify(expected),message+"; got "+JSON.stringify(actual)+", expected "+JSON.stringify(expected));
@@ -11,21 +11,42 @@ export function runChecks(checkoutSource, shippingSource, plannerSource, operati
    if(!m)throw new Error("Pricing source changed; manual review required.");
    return m[0].replace(/const items:any\[\]/,"const items").replace(/\(x:any\)/g,"(x)");
  };
- const pricing=(src)=>new Function("requested","products","stock","out",extract(src)+"\nreturn {items,pieces,subtotal,savings,rate,fingerprint};");
+ const pricing=(src)=>new Function("requested","products","stock","out",extract(src)+"\nreturn {items,pieces,subtotal,fingerprint};");
  same(extract(checkoutSource),extract(shippingSource),"Checkout and shipping use identical catalog/pricing calculations");
  same(plannerSource,operationsPlannerSource,"Shipping quote and order operations use identical parcel planner");
  const cb=pricing(checkoutSource),sb=pricing(shippingSource);
- const sizes=[50,100,150,200,300,500,1000],prices=[7.99,12.99,17.99,22.93,29.99,.1,89.99],dims=[[12,3,2],[12,4,2.5],[12,5,3],[12,5,3.75],[12,6,3],[9,10,4],[13,9,5]],sku50="jp- 50",sku1000="jp- Bulk  – $0.9 each. Minimum  1000 pieces  ($89.99";
- const products=sizes.map((pieces,i)=>({sku:pieces===50?sku50:pieces===1000?sku1000:"jp-"+pieces,name:pieces===1000?"joint protectors – Minimum purchase of 1000 pieces":pieces===500?"Bulk concrete joint protectors – Minimum purchase of 500 pieces":"Joint Protectors "+pieces+" pack",category:"joint protectors",description:"Synthetic test item",price:prices[i],stock_quantity:1000,box_length_in:dims[i][0],box_width_in:dims[i][1],box_height_in:dims[i][2],packed_weight_oz:(i+1)*12,bagged_weight_oz:(i+1)*10}));
+ const sizes=[50,100,150,200,300,500,1000],prices=[7.99,12.99,17.99,22.93,29.99,52.13,87.62],dims=[[12,3,2],[12,4,2.5],[12,5,3],[12,5,3.75],[12,6,3],[9,10,4],[13,9,5]],sku50="jp- 50",sku1000="jp- 1000";
+ const products=sizes.map((pieces,i)=>({sku:pieces===50?sku50:pieces===1000?sku1000:"jp-"+pieces,name:pieces===1000?"1,000 joint protectors -$89.99 per pack":pieces===500?"Bulk concrete joint protectors – Minimum purchase of 500 pieces":"Joint Protectors "+pieces+" pack",category:"joint protectors",description:"Synthetic test item",price:prices[i],stock_quantity:1000,box_length_in:dims[i][0],box_width_in:dims[i][1],box_height_in:dims[i][2],packed_weight_oz:(i+1)*12,bagged_weight_oz:(i+1)*10}));
  products.push({sku:"fixture-saw",name:"Chop saw blade",category:"chop saw blade",description:"Synthetic",price:9.99,stock_quantity:4,box_length_in:10,box_width_in:10,box_height_in:1,packed_weight_oz:16});
  const out=(error,status)=>({status,error});
  const get=(requested,stock=10000)=>{const a=cb(requested,products,stock,out),b=sb(requested,products,stock,out);same(a,b,"Two backend pricing results match");return a};
- for(let i=0;i<sizes.length;i++){let q=get([{sku:products[i].sku,quantity:1}]);same(q.pieces,sizes[i],"Selected pack count "+sizes[i]);same(q.subtotal,[799,1299,1799,2293,2999,5000,9000][i],"Selected pack price "+sizes[i]);}
- let q=get([{sku:"jp-300",quantity:1},{sku:"jp-200",quantity:1}]);same([q.pieces,q.subtotal,q.savings,q.rate],[500,5000,292,10],"Combined threshold 500 pack discount");
- q=get([{sku:"jp-500",quantity:2}]);same([q.pieces,q.subtotal,q.savings,q.rate],[1000,9000,1000,9],"Combined threshold 1000 pack discount");
- q=get([{sku:"jp-300",quantity:1},{sku:"jp-150",quantity:1}]);same([q.pieces,q.subtotal,q.rate],[450,4798,0],"Below 500 no bulk discount");
- q=get([{sku:"jp-500",quantity:1},{sku:"fixture-saw",quantity:2}]);same([q.pieces,q.subtotal,q.rate],[500,6998,10],"Mixed SKU applies discount to protectors only");
+ const otherPricing=source=>{
+   const m=source.match(/const items(?:\:any\[\])?=\[\];[\s\S]*?if\(!Number\.isSafeInteger\(subtotal\)[^\n]+/);
+   if(!m)throw Error("Sandbox or staging pricing changed; manual review required.");
+   return new Function("requested","products","stock","out","inventory",m[0].replace(":any[]","").replace(/\(x:any\)/g,"(x)")+"\nreturn {items,pieces,subtotal};");
+ };
+ const inventory=products.map(p=>({sku:p.sku,stock_quantity:p.stock_quantity}));
+ const alternatives=[otherPricing(sandboxSource),otherPricing(stagingSource)];
+ for(const calculate of alternatives)for(let i=0;i<sizes.length;i++){
+   const priced=calculate([{sku:products[i].sku,quantity:2}],products,10000,out,inventory);
+   same([priced.pieces,priced.subtotal,priced.items[0].unit_cents],[sizes[i]*2,Math.round(prices[i]*100)*2,Math.round(prices[i]*100)],"Sandbox or staging uses catalog price for pack "+sizes[i]);
+ }
+ for(let i=0;i<sizes.length;i++){let q=get([{sku:products[i].sku,quantity:1}]);same(q.pieces,sizes[i],"Selected pack count "+sizes[i]);same(q.subtotal,Math.round(prices[i]*100),"Catalog price for pack "+sizes[i]);same(q.items[0].unit_cents,q.subtotal,"Saved unit price for pack "+sizes[i]);}
+ const oldSku="jp- Bulk  – $0.9 each. Minimum  1000 pieces  ($89.99";
+ const oldPack={...products[6],sku:oldSku,name:"joint protectors – Minimum purchase of 1000 pieces"};
+ products.push(oldPack);inventory.push({sku:oldSku,stock_quantity:oldPack.stock_quantity});
+ const legacy=get([{sku:oldSku,quantity:1}]);same([legacy.pieces,legacy.subtotal],[1000,8762],"Legacy 1000 pack still recognized");
+ for(const calculate of alternatives){const priced=calculate([{sku:oldSku,quantity:1}],products,10000,out,inventory);same([priced.pieces,priced.subtotal],[1000,8762],"Legacy 1000 pack recognized in sandbox and staging");}
+ let q=get([{sku:"jp-300",quantity:1},{sku:"jp-200",quantity:1}]);same([q.pieces,q.subtotal],[500,5292],"No discount at 500 pieces");
+ q=get([{sku:"jp-500",quantity:2}]);same([q.pieces,q.subtotal],[1000,10426],"No discount at 1000 pieces");
+ q=get([{sku:"jp-300",quantity:1},{sku:"jp-150",quantity:1}]);same([q.pieces,q.subtotal],[450,4798],"Below 500 uses catalog prices");
+ q=get([{sku:"jp-500",quantity:1},{sku:"fixture-saw",quantity:2}]);same([q.pieces,q.subtotal],[500,7211],"Mixed cart uses catalog prices");
  const f=get([{sku:"fixture-saw",quantity:2},{sku:"jp-500",quantity:1}]);same(f.fingerprint,q.fingerprint,"Quote fingerprint independent of item ordering");
+ products[5].price=53.14;
+ const repriced=get([{sku:"fixture-saw",quantity:2},{sku:"jp-500",quantity:1}]);
+ same(repriced.subtotal,7312,"A changed catalog price is used on the next quote");
+ assert(repriced.fingerprint!==q.fingerprint,"A changed price invalidates the previous shipping quote");
+ products[5].price=52.13;
  same(get([{sku:"jp-500",quantity:1}],499).status,409,"Stock limit blocks cart");
  same(get([{sku:"jp-100",quantity:1},{sku:"jp-100",quantity:1}]).status,400,"Duplicate SKU rejected");
  same(get([{sku:"jp-100",quantity:1.1}]).status,400,"Fractional quantity rejected");
@@ -50,4 +71,13 @@ export function runChecks(checkoutSource, shippingSource, plannerSource, operati
 
 import { readFileSync } from "node:fs";
 const read=(p)=>readFileSync(new URL("../"+p,import.meta.url),"utf-8");
-console.log(runChecks(read("supabase/functions/live-cart-checkout/index.ts"),read("supabase/functions/live-shipping-rates/index.ts"),read("supabase/functions/live-shipping-rates/parcel-plan.js"),read("supabase/functions/store-order-operations/parcel-plan.js")));
+console.log(runChecks(read("supabase/functions/live-cart-checkout/index.ts"),read("supabase/functions/live-shipping-rates/index.ts"),read("supabase/functions/live-shipping-rates/parcel-plan.js"),read("supabase/functions/store-order-operations/parcel-plan.js"),read("supabase/functions/sandbox-cart-checkout/index.ts"),read("supabase/functions/staging-locked-checkout/index.js")));
+const source=read("index.html");
+const match=source.match(/function quoteMatchesCart\(items\)\{[\s\S]*?\n\}/);
+if(!match)throw Error("Cart quote check missing");
+const cart=new Map([["jp-500",2],["jp-1000",1]]);
+const catalog=new Map([["jp-500",{price:5213}],["jp-1000",{price:8762}]]);
+const matches=new Function("cart","catalog",`${match[0]};return quoteMatchesCart;`)(cart,catalog);
+const quoted=[{sku:"jp-500",quantity:2,unit_cents:5213},{sku:"jp-1000",quantity:1,unit_cents:8762}];
+if(!matches(quoted)||matches([{...quoted[0],unit_cents:5314},quoted[1]])||matches([quoted[0],quoted[0]])||matches([quoted[0]]))throw Error("Cart price mismatch must reject the shipping quote");
+console.log("Cart rejects stale, missing and duplicate quoted prices");
