@@ -17,6 +17,17 @@ create table public.products(id integer primary key, price integer not null, act
 create table public.shared_inventory(id integer primary key, value integer not null);
 create table public.product_costs(id integer primary key, value integer not null);
 create table public.shipping_boxes(id integer primary key, value integer not null);
+create table public.storefront_category_pictures(category_key text primary key,image_data text not null);
+alter table public.storefront_category_pictures enable row level security;
+grant select on public.storefront_category_pictures to anon,authenticated;
+grant insert,update,delete on public.storefront_category_pictures to authenticated;
+create policy "Published category pictures are public" on public.storefront_category_pictures for select to anon,authenticated using(true);
+create policy "Owner MFA inserts category pictures" on public.storefront_category_pictures for insert to authenticated with check(false);
+create policy "Owner MFA replaces category pictures" on public.storefront_category_pictures for update to authenticated using(false) with check(false);
+create policy "Owner MFA removes category pictures" on public.storefront_category_pictures for delete to authenticated using(false);
+-- Model permissive policy introduced accidentally; restrictive rules must still block it.
+create policy "Unrelated picture write policy" on public.storefront_category_pictures for all to authenticated using(true) with check(true);
+insert into public.storefront_category_pictures values ('fixture','synthetic');
 create table store_internal.staging_orders(
  id uuid primary key, user_id uuid, customer_email text, created_at timestamptz, paid_at timestamptz,
  status text, items jsonb, subtotal_cents integer, shipping_cents integer, tax_cents integer,
@@ -49,6 +60,7 @@ insert into public.products values (1,100,true);
 \ir ../staging/sql/staging-owner-products.REVIEW.sql
 \ir ../staging/sql/staging-owner-inventory-shipping.REVIEW.sql
 \ir ../staging/sql/staging-owner-orders.REVIEW.sql
+\ir ../staging/sql/staging-owner-current-schema.REVIEW.sql
 
 create function public.fixture_assert(condition boolean, message text) returns void language plpgsql as $$
 begin
@@ -87,6 +99,13 @@ begin
  execute format('select count(*) from public.%I',t) into n;
  return n;
 end $$;
+create function public.fixture_write_picture() returns boolean language plpgsql as $
+declare n integer;
+begin
+ update public.storefront_category_pictures set image_data='synthetic-updated' where category_key='fixture';
+ get diagnostics n = row_count;
+ return n=1;
+end $;
 create function public.fixture_read_orders() returns integer language plpgsql as $$
 declare n integer;
 begin
@@ -105,16 +124,19 @@ set role authenticated;
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","aal":"aal2"}',false);
 select public.fixture_assert(not public.staging_owner_authorized() and not public.fixture_update() and not public.fixture_insert(),'Invited tester received management access');
 select public.fixture_assert(public.fixture_read_orders()=-1,'Invited tester received order access');
+select public.fixture_assert(not public.fixture_write_picture(),'Invited tester changed category picture');
 select public.fixture_assert(public.fixture_read_table('shared_inventory')=0 and not public.fixture_manage_table('shared_inventory') and public.fixture_read_table('product_costs')=0 and not public.fixture_manage_table('product_costs') and public.fixture_read_table('shipping_boxes')=0 and not public.fixture_manage_table('shipping_boxes'),'Invited tester accessed private management data');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
 select public.fixture_assert(not public.staging_owner_authorized() and not public.fixture_update() and not public.fixture_insert(),'Owner without MFA received management access');
 select public.fixture_assert(public.fixture_read_orders()=-1,'Owner without MFA received order access');
+select public.fixture_assert(not public.fixture_write_picture(),'Owner AAL1 changed category picture');
 select public.fixture_assert(public.fixture_read_table('shared_inventory')=0 and not public.fixture_manage_table('shipping_boxes'),'Owner without MFA accessed management data');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2","is_anonymous":true}',false);
 select public.fixture_assert(not public.staging_owner_authorized() and not public.fixture_update(),'Anonymous session received management access');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","aal":"aal2"}',false);
 select public.fixture_assert(public.staging_owner_authorized() and public.fixture_update() and public.fixture_insert(),'Authorized owner could not manage products');
 select public.fixture_assert(public.fixture_read_orders()=1,'Authorized owner could not read staging orders');
+select public.fixture_assert(public.fixture_write_picture(),'Authorized owner could not update category picture');
 select public.fixture_assert(public.fixture_read_table('shared_inventory')=1 and public.fixture_manage_table('shared_inventory') and public.fixture_manage_table('product_costs') and public.fixture_manage_table('shipping_boxes'),'Authorized owner could not manage inventory, costs or shipping boxes');
 select set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","aal":"aal2"}',false);
 select public.fixture_assert(not public.fixture_delete(),'Invited tester could delete a product');
@@ -127,4 +149,8 @@ delete from public.staging_customer_access where user_id='10000000-0000-4000-800
 set role authenticated;
 select public.fixture_assert(not public.staging_owner_authorized() and not public.fixture_update(),'Owner without an invitation received management access');
 select public.fixture_assert(public.fixture_read_orders()=-1,'Owner without an invitation received order access');
+reset role;
+
+set role anon;
+select public.fixture_assert((select count(*) from public.storefront_category_pictures)=1,'Public category picture access was lost');
 reset role;

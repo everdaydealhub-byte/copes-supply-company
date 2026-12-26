@@ -1,6 +1,6 @@
 -- REVIEW ONLY: staging project bclnypsfhfmsgyoapjxt; never apply to production.
 -- Apply only after the owner-products candidate and reviewed staging inventory,
--- product-cost and shipping-box schemas exist. This does not authorize orders,
+-- product-cost schemas exist; existing shipping boxes are secured separately. This does not authorize orders,
 -- storage, RPCs or Edge Functions and does not make the dashboard available.
 begin;
 
@@ -10,7 +10,7 @@ begin
  if to_regprocedure('public.staging_owner_authorized()') is null then
   raise exception 'Staging owner authorization required';
  end if;
- foreach t in array array['shared_inventory','product_costs','shipping_boxes'] loop
+ foreach t in array array['shared_inventory','product_costs'] loop
   if to_regclass(format('public.%I',t)) is null then
    raise exception 'Required staging table missing: %',t;
   end if;
