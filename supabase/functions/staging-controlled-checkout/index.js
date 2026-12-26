@@ -25,6 +25,7 @@ Deno.serve(async req=>{
   if(!a.ok||(await a.json())?.[0]?.user_id!==user.id)return out({error:"Invited test account required"},403);
   const raw=await req.text();if(raw.length>20000)return out({error:"Request too large"},413);
   const input=JSON.parse(raw);
+  if(input.action==="configuration")console.info("staging checkout gate status",JSON.stringify({rollout_present:Deno.env.get("STAGING_CHECKOUT_ROLLOUT_ENABLED")!==undefined,rollout_enabled:Deno.env.get("STAGING_CHECKOUT_ROLLOUT_ENABLED")==="true",mixed_present:Deno.env.get("STAGING_MIXED_CHECKOUT_ENABLED")!==undefined,mixed_enabled:Deno.env.get("STAGING_MIXED_CHECKOUT_ENABLED")==="true"}));
   if(Deno.env.get("STAGING_CHECKOUT_ROLLOUT_ENABLED")!=="true")return out({error:"Staging checkout paused for maintenance"},503);
   if(input.action==="mixed-checkout"){
    try{return out(await createMixedCheckout(input,user.id,k=>Deno.env.get(k)));}
