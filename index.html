@@ -435,7 +435,7 @@ footer {
 <section id="bulk-quote" class="category-products" hidden><a href="#joint-protectors" class="shop-link category-back">‹ Back to joint protectors</a><h2>Request a Bulk Quote</h2><div class="cart-panel"><form id="quote-form" style="display:grid;gap:14px"><label>Customer name<input class="quote-field" name="customer_name" required maxlength="100" autocomplete="name"></label><label>Company name (optional)<input class="quote-field" name="company" maxlength="150" autocomplete="organization"></label><label>Email address<input class="quote-field" name="email" type="email" required maxlength="254" autocomplete="email"></label><label>Phone (optional)<input class="quote-field" name="phone" type="tel" maxlength="40" autocomplete="tel"></label><label>Number of joint protectors<input class="quote-field" name="quantity" type="number" min="500" max="1000000" step="1" value="500" required></label><label>Shipping ZIP code<input class="quote-field" name="zip" required pattern="[0-9]{5}(-[0-9]{4})?" maxlength="10" autocomplete="postal-code"></label><label>Additional comments (optional)<textarea class="quote-field" name="comments" rows="4" maxlength="2000"></textarea></label><div hidden aria-hidden="true"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div><p class="cart-notice">We use these details to respond to your quote request. See our <a class="shop-link" href="#privacy">privacy policy</a>. No payment is required.</p><button class="button cart-button" type="submit" id="quote-submit">Submit Quote Request</button><p id="quote-status" role="status" aria-live="polite"></p></form></div></section>
 <section id="cart" class="category-products" hidden>
 <h2>Your Shopping Cart</h2>
-<p class="cart-notice">When checkout opens, you can check out as a guest without creating an account. Signing in is optional.</p>
+<p class="cart-notice">You can check out as a guest without creating an account. Signing in is optional.</p>
 <div class="cart-panel">
 <div id="cart-items"></div>
 <div class="cart-totals"><span>Total protectors</span><strong id="cart-pieces">0</strong><span>Total chop saw blades</span><strong id="cart-blades">0</strong><span>Product subtotal</span><strong id="cart-subtotal">$0.00</strong><span>Shipping</span><span id="live-shipping-total">Calculated at checkout</span><span>Sales tax</span><span>Calculated at checkout</span></div>
@@ -535,7 +535,7 @@ footer {
 <p><a class="shop-link" href="support.html">Ask a Concrete Professional</a></p>
 </section>
 <section id="shipping" class="store-policy" data-policy-view hidden><h2>Shipping &amp; Delivery</h2>
-<p>Once online ordering opens, we aim to process orders within 1–3 business days. Carrier transit time is additional. Shipping costs will be calculated at checkout before payment. Contact us for bulk orders and special shipping requirements. Online checkout is currently closed while shipping is being configured.</p>
+<p>We aim to process orders within 1–3 business days. Carrier transit time is additional. Shipping costs are calculated at checkout before payment. Contact us for bulk orders and special shipping requirements.</p>
 </section>
 <section id="returns" class="store-policy" data-policy-view hidden><h2>Returns &amp; Refunds</h2>
 <p>Returns may be requested within 30 days of delivery. For ordinary returns, products must be unused and in their original condition. Email customer support with your order number before sending anything back.</p>
@@ -544,18 +544,18 @@ footer {
 </section>
 <section id="privacy" class="store-policy" data-policy-view hidden><h2>Privacy</h2>
 <p>We use information you provide, such as your name, email, shipping and billing details and order information, to process purchases, fulfill orders, respond to inquiries, prevent fraud and meet recordkeeping obligations. Our website hosting and inventory providers may process technical information necessary to operate the website.</p>
-<p>When checkout opens, payments will be handled by Stripe and shipping details will be shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p>
+<p>Payments are handled by Stripe and shipping details are shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p>
 <p>For questions about your personal information or to request access, correction or deletion where applicable, contact <a style="color:#83c8ff;overflow-wrap:anywhere" href="mailto:everdaydealhub@gmail.com">everdaydealhub@gmail.com</a>. Information may be retained as needed to fulfill orders, resolve disputes and meet legal obligations. This notice will be updated if our data practices change.</p>
 </section>
 <section id="terms" class="store-policy" data-policy-view hidden><h2>Terms of Sale</h2>
 <p>Prices are in US dollars. Applicable sales tax and shipping charges will be shown before payment. Products are subject to availability. Bulk quantity discounts may be available; contact us for a quote.</p>
 <p>Check product dimensions, compatibility and intended use before ordering. Follow equipment manufacturer instructions and applicable safety precautions. Our shipping and return policies above apply to online orders. Nothing in these terms limits rights that cannot lawfully be waived.</p>
-<p>Online checkout is not yet open. Product previews are not an offer to complete an online purchase until ordering is enabled.</p>
+<p>Online orders can only be placed when checkout is available.</p>
 </section>
-<section id="payment-security" class="store-policy" data-policy-view hidden><h2>Payment Security</h2><p>When checkout opens, payments will be handled by Stripe and shipping details will be shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p></section>
+<section id="payment-security" class="store-policy" data-policy-view hidden><h2>Payment Security</h2><p>Payments are handled by Stripe and shipping details are shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p></section>
 <footer><div class="store-footer-links" aria-label="Store information"><a href="#contact">Contact Us</a><a href="#about">About Us</a><a href="#shipping">Shipping &amp; Delivery</a><a href="#returns">Returns &amp; Refunds</a><a href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="#payment-security">Payment Security</a><a href="#support">Customer Support</a></div><strong>COPE'S SUPPLY COMPANY</strong><p><span>Proudly Based in Tennessee, USA</span> · <span>&copy; 2026 Cope's Supply Company.</span></p></footer>
 
-<script src="store-language.js?v=owner-pricing-1"></script>
+<script src="store-language.js?v=launch-policy-1"></script>
 <script>
 (() => {
  const nav=document.getElementById("store-nav");
@@ -656,7 +656,7 @@ function node(tag,content,cls){const e=document.createElement(tag);if(content!==
 const LIVE_STOREFRONT_READY=false;
 const checkoutBase="https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/";
 const checkoutHeaders={apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"};
-const CHECKOUT_POLICY_VERSION="2026-12-21.prelaunch-v1";
+const CHECKOUT_POLICY_VERSION="2026-12-26.launch-v1";
 const policyAck=el("checkout-policy-ack"),checkoutMode=el("checkout-mode");
 let availableSavedAddresses=[];
 async function prepareCheckoutAccount(){
@@ -956,9 +956,9 @@ try{
   const jointGrid = el("joint-catalog");
   for (const card of [...jointGrid.children].sort((a, b) => Number(a.dataset.packSize) - Number(b.dataset.packSize))) jointGrid.append(card);
  }
- el("joint-status").textContent=el("joint-catalog").children.length?storeLanguage.t("Online checkout is being prepared."):storeLanguage.t("Joint protector listings are coming soon.");
- el("blade-status").textContent=el("blade-catalog").children.length?storeLanguage.t("Online checkout is being prepared."):storeLanguage.t("Chop saw blade listings are coming soon.");
- el("inventory-status").textContent=storeLanguage.t("Product categories — online checkout is not open yet.");
+ el("joint-status").textContent=el("joint-catalog").children.length?storeLanguage.t(LIVE_STOREFRONT_READY?"Available products":"Online checkout is being prepared."):storeLanguage.t("Joint protector listings are coming soon.");
+ el("blade-status").textContent=el("blade-catalog").children.length?storeLanguage.t(LIVE_STOREFRONT_READY?"Available products":"Online checkout is being prepared."):storeLanguage.t("Chop saw blade listings are coming soon.");
+ el("inventory-status").textContent=storeLanguage.t(LIVE_STOREFRONT_READY?"Browse products by category.":"Product categories — online checkout is not open yet.");
  if(storedCart.size){
   if(await checkCart(storedCart)){cart=storedCart;}
   else{
