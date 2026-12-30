@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-const {PGlite}=await import(process.env.PGLITE_MODULE||"file:///C:/Users/PC/Documents/Codex/2026-12-08/new-chat/security-pglite/package/dist/index.js");
+const {PGlite}=await import(process.env.PGLITE_MODULE||"@electric-sql/pglite");
 const db=new PGlite();let checks=0;const eq=(a,b)=>{assert.deepEqual(a,b);checks++};const reject=async(sql)=>{await assert.rejects(db.exec(sql));checks++;};
 const ids=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004'];const [guest,account,bad,quote]=ids;const u='10000000-0000-4000-8000-000000000001',v='10000000-0000-4000-8000-000000000002',notVerified='10000000-0000-4000-8000-000000000003';
 const row=async sql=>(await db.query(sql)).rows[0];const scalar=async sql=>Object.values(await row(sql))[0];
@@ -15,7 +15,7 @@ create table live_orders(id uuid primary key,created_at timestamptz default now(
 create function public.start_live_order(p_id uuid,p_quote uuid,p_fingerprint text,p_rate text,p_items jsonb,p_subtotal integer,p_pieces integer,p_expiry timestamptz) returns void language plpgsql security definer set search_path='' as $$begin if not exists(select 1 from public.live_checkout_gate where enabled) then raise exception 'closed';end if;insert into public.live_orders(id,items,subtotal_cents,shipping_cents)values(p_id,p_items,p_subtotal,700);end$$;
 revoke all on function public.start_live_order(uuid,uuid,text,text,jsonb,integer,integer,timestamptz) from public,anon,authenticated;grant execute on function public.start_live_order(uuid,uuid,text,text,jsonb,integer,integer,timestamptz) to service_role;
 `);
-await db.exec(readFileSync(new URL('./live-accounts-policy.REVIEW.sql',import.meta.url),'utf8'));
+await db.exec(readFileSync(new URL('./live-accounts-policy.APPLIED.sql',import.meta.url),'utf8'));
 eq(await scalar('select enabled from storefront_customer_account_gate'),false);
 eq(await scalar('select enabled from live_checkout_gate'),false);
 eq(await scalar("select active from checkout_policy_versions"),false);
