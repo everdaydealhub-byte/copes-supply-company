@@ -9,7 +9,7 @@ function mock(url,initial=null,gpc=false,fetchFn=()=>{throw Error('unexpected re
  let observerCb;
  function node(tag){
   const handlers={};let children=[];
-  const e={tag,children,isConnected:true,hidden:false,append(...items){children.push(...items);},addEventListener(t,f){handlers[t]=f;},click(){handlers.click?.();},setAttribute(){},closest(){return null;},remove(){e.removed=true;},contentWindow:{postMessage(x,o){assert.equal(o,origin);messages.push(x);}}};nodes.push(e);return e;
+  const e={tag,children,dataset:{},isConnected:true,hidden:false,append(...items){children.push(...items);},addEventListener(t,f){handlers[t]=f;},click(){handlers.click?.();},setAttribute(){},closest(){return null;},remove(){e.removed=true;},contentWindow:{postMessage(x,o){assert.equal(o,origin);messages.push(x);}}};nodes.push(e);return e;
  }
  const footer=node('footer'),body=node('body');
  const storage=m=>({getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)});

@@ -16,9 +16,12 @@ if(["/store-analytics-frame","/store-analytics-frame.html"].includes(location.pa
    gtag("set","ads_data_redaction",true);
    gtag("js",new Date());
    gtag("config",id,{send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,page_location:context.page_location,page_referrer:context.page_referrer,page_title:context.page_title});
-   const tag=document.createElement("script");tag.async=true;tag.referrerPolicy="no-referrer";tag.src="https://www.googletagmanager.com/gtag/js?id="+id;document.head.append(tag);
+   const tag=document.createElement("script");tag.async=true;tag.referrerPolicy="no-referrer";tag.src="https://www.googletagmanager.com/gtag/js?id="+id;
+   tag.onload=()=>parent.postMessage({type:"copes-analytics-tag",status:"loaded"},origin);
+   tag.onerror=()=>parent.postMessage({type:"copes-analytics-tag",status:"unavailable"},origin);
+   document.head.append(tag);
   }
-  gtag("event",event,{...params,...context,send_to:id});
+  gtag("event",event,{...params,...context,send_to:id,...(event==="page_view"?{event_callback:()=>parent.postMessage({type:"copes-analytics-page-processed"},origin)}:{})});
  });
  parent.postMessage({type:"copes-analytics-ready"},origin);return;
 }
@@ -49,11 +52,14 @@ function context(){
 }
 function startFrame(){
  if(frame||!enabled())return;
- frame=document.createElement("iframe");frame.hidden=true;frame.title="Optional store analytics";frame.referrerPolicy="no-referrer";frame.src="/store-analytics-frame";document.body.append(frame);
+ frame=document.createElement("iframe");frame.hidden=true;frame.title="Optional store analytics";frame.referrerPolicy="no-referrer";frame.src="/store-analytics-frame";frame.dataset.analyticsTag="waiting";document.body.append(frame);
 }
 addEventListener("message",e=>{
- if(!frame||e.origin!==origin||e.source!==frame.contentWindow||e.data?.type!=="copes-analytics-ready"||!enabled())return;
- ready=true;for(const message of queue)frame.contentWindow.postMessage(message,origin);queue=[];
+ if(!frame||e.origin!==origin||e.source!==frame.contentWindow||!enabled())return;
+ if(e.data?.type==="copes-analytics-tag"&&["loaded","unavailable"].includes(e.data.status)){frame.dataset.analyticsTag=e.data.status;return;}
+ if(e.data?.type==="copes-analytics-page-processed"){frame.dataset.analyticsPage="processed";return;}
+ if(e.data?.type!=="copes-analytics-ready")return;
+ frame.dataset.analyticsTag="ready";ready=true;for(const message of queue)frame.contentWindow.postMessage(message,origin);queue=[];
 });
 function send(event,params={}){
  if(!enabled())return;
