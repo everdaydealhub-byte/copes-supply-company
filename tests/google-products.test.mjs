@@ -24,13 +24,14 @@ assert.ok(storefrontOpen('const LIVE_STOREFRONT_READY=true;<section id="merchant
 let handler,gate=false,frontend=false,stock=true,fail=false;
 globalThis.Deno={env:{get:k=>k==="SUPABASE_URL"?"https://qpaygnrzcwtrcbumfhvi.supabase.co":"fixture"},serve:f=>{handler=f}};
 const original=globalThis.fetch;
-globalThis.fetch=async url=>{
+globalThis.fetch=async (url,options)=>{
  const s=String(url);
  if(s==="https://shopcopessupply.com/")return new Response('const LIVE_STOREFRONT_READY='+frontend+';<section id="merchant-product">');
  if(s.includes("live_checkout_gate"))return Response.json([{enabled:gate}]);
  if(s.includes("rpc/storefront_inventory_status"))return fail?new Response(null,{status:500}):Response.json({[id]:stock});
- if(s.includes("select=image_url"))return Response.json([{image_url:photo}]);
- if(s.includes("products?select=id"))return Response.json([row]);
+ if(s.includes("select=image_url")){assert.ok(options.headers.apikey.startsWith("sb_publishable_"));assert.ok(!s.includes("draft="));return Response.json([{image_url:photo}]);}
+ if(s.includes("products?select=id,sku")){assert.ok(options.headers.apikey.startsWith("sb_publishable_"));return Response.json([{id,row:undefined,sku:row.sku,name:row.name,category:row.category,description:row.description,price:row.price,image_url:row.image_url,active:row.active,out_of_stock:row.out_of_stock}]);}
+ if(s.includes("products?select=id,packed_weight_oz")){assert.equal(options.headers.apikey,"fixture");return Response.json([{id,packed_weight_oz:row.packed_weight_oz,box_length_in:row.box_length_in,box_width_in:row.box_width_in,box_height_in:row.box_height_in}]);}
  throw Error("Unexpected request");
 };
 try{
