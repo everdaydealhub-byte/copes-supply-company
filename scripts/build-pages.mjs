@@ -113,6 +113,8 @@ for(const f of new Set(files)){
 for(const f of new Set(files)){const dest=path.join(target,f);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.copyFileSync(path.join(root,f),dest);}
 if(productionLike){
  fs.writeFileSync(path.join(target,'_headers'),"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Content-Security-Policy: object-src 'none'; base-uri 'self'; frame-ancestors 'none'\n"+(mode==='production-preview'?"  X-Robots-Tag: noindex, nofollow\n":"")+"/admin*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n/account*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n");
+ // The merchant file is served by a read-only Supabase Edge Function, not a storefront fallback.
+ if(mode==="production")fs.writeFileSync(path.join(target,"_redirects"),"/google-products.xml https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/google-products/feed.xml 302\n");
  // No Pages Functions: all payment/auth/fulfillment remains in Supabase.
  fs.writeFileSync(path.join(target,'_routes.json'),JSON.stringify({version:1,include:['/*'],exclude:['/*']}));
 }

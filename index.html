@@ -432,6 +432,7 @@ footer {
 <div id="blade-catalog" class="grid"></div>
 <p id="blade-status" class="cart-notice" role="status">Loading inventory…</p>
 </section>
+<section id="merchant-product" class="category-products" hidden><a href="#categories" class="shop-link category-back">‹ Back to categories</a><h2 id="merchant-product-title">Product details</h2><div id="merchant-product-card" class="grid"></div><p id="merchant-product-status" class="cart-notice" role="status">Loading product…</p></section>
 <section id="bulk-quote" class="category-products" hidden><a href="#joint-protectors" class="shop-link category-back">‹ Back to joint protectors</a><h2>Request a Bulk Quote</h2><div class="cart-panel"><form id="quote-form" style="display:grid;gap:14px"><label>Customer name<input class="quote-field" name="customer_name" required maxlength="100" autocomplete="name"></label><label>Company name (optional)<input class="quote-field" name="company" maxlength="150" autocomplete="organization"></label><label>Email address<input class="quote-field" name="email" type="email" required maxlength="254" autocomplete="email"></label><label>Phone (optional)<input class="quote-field" name="phone" type="tel" maxlength="40" autocomplete="tel"></label><label>Number of joint protectors<input class="quote-field" name="quantity" type="number" min="500" max="1000000" step="1" value="500" required></label><label>Shipping ZIP code<input class="quote-field" name="zip" required pattern="[0-9]{5}(-[0-9]{4})?" maxlength="10" autocomplete="postal-code"></label><label>Additional comments (optional)<textarea class="quote-field" name="comments" rows="4" maxlength="2000"></textarea></label><div hidden aria-hidden="true"><label>Leave blank<input name="website" tabindex="-1" autocomplete="off"></label></div><p class="cart-notice">We use these details to respond to your quote request. See our <a class="shop-link" href="#privacy">privacy policy</a>. No payment is required.</p><button class="button cart-button" type="submit" id="quote-submit">Submit Quote Request</button><p id="quote-status" role="status" aria-live="polite"></p></form></div></section>
 <section id="cart" class="category-products" hidden>
 <h2>Your Shopping Cart</h2>
@@ -952,6 +953,17 @@ try{
   if(!quote&&validQty(saved[sku]))storedCart.set(sku,saved[sku]);
  }
  showJointPacks([...catalog.values()].filter(p=>p.group==="joint-catalog"&&p.pieces));
+ // A Google product link shows one exact SKU using the existing product card and cart handlers.
+ const merchantSku=new URLSearchParams(location.search).get("product");
+ if(merchantSku!==null){
+  const selected=catalog.get(merchantSku),status=el("merchant-product-status");
+  if(selected&&!selected.quote){
+   el("merchant-product-title").textContent=selected.name;
+   showProduct({...selected,group:"merchant-product-card",inStock:LIVE_STOREFRONT_READY&&selected.inStock});
+   status.hidden=LIVE_STOREFRONT_READY;status.textContent=LIVE_STOREFRONT_READY?"":"Online checkout is being prepared.";
+   if(!location.hash){document.title=selected.name+" | Cope’s Supply Company";document.querySelector('link[rel="canonical"]').href=location.origin+"/?product="+encodeURIComponent(merchantSku);}
+  }else status.textContent="This product is currently unavailable.";
+ }
   if (!order.has("products")) {
   const jointGrid = el("joint-catalog");
   for (const card of [...jointGrid.children].sort((a, b) => Number(a.dataset.packSize) - Number(b.dataset.packSize))) jointGrid.append(card);
@@ -984,6 +996,7 @@ try{
  }
  addEventListener("storage",e=>{if(e.key===window.copeCustomer?.storageKey){if(!e.newValue&&customerSaved){cart=new Map();customerReady=false;render();location.reload();}else if(customerAccount?.db){window.copeCustomer.verify(customerAccount.db).then(user=>{if(user?.id!==customerAccount?.user?.id){cart=new Map();customerReady=false;render();location.reload();}}).catch(()=>{});}}});
 }catch{
+ if(new URLSearchParams(location.search).has("product"))el("merchant-product-status").textContent="Product information is temporarily unavailable. Please check back.";
  el("joint-status").textContent=storeLanguage.t("Inventory is temporarily unavailable. Please check back.");
  el("blade-status").textContent=storeLanguage.t("Inventory is temporarily unavailable. Please check back.");
  el("inventory-status").textContent=storeLanguage.t("Inventory is temporarily unavailable.");
@@ -995,9 +1008,9 @@ try{
 (function(){const form=document.getElementById("quote-form"),status=document.getElementById("quote-status"),button=document.getElementById("quote-submit");form.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;const d=new FormData(form);if(d.get("website"))return;const q={customer_name:String(d.get("customer_name")).trim(),company:String(d.get("company")).trim(),email:String(d.get("email")).trim(),phone:String(d.get("phone")).trim(),quantity:Number(d.get("quantity")),zip:String(d.get("zip")).trim(),comments:String(d.get("comments")).trim()};button.disabled=true;status.textContent=storeLanguage.t("Submitting request…");try{const res=await fetch("https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/submit-quote",{method:"POST",headers:{apikey:"sb_publishable_YpyqghQLd8XJzi7yehQJPw_7yNkF3C9","Content-Type":"application/json"},body:JSON.stringify(q)});if(!res.ok)throw Error("Submission failed");form.reset();status.textContent=storeLanguage.t("Thank you! Your quote request has been received. We will contact you using the email you provided.");}catch{status.textContent=storeLanguage.t("Your request was not confirmed. Please try again or contact everdaydealhub@gmail.com.");}finally{button.disabled=false;}});})();
 </script><script>
 (function(){
-const fixedViews = ["joint-protectors", "chop-saw-blades", "bulk-quote", "cart"];
+const fixedViews = ["joint-protectors", "chop-saw-blades", "bulk-quote", "cart", "merchant-product"];
 function showShopView() {
- const target = location.hash.slice(1);
+ const target = location.hash.slice(1) || (new URLSearchParams(location.search).has("product") ? "merchant-product" : "");
  const routed = [...fixedViews.map(id => document.getElementById(id)), ...document.querySelectorAll("[data-catalog-view],[data-policy-view]")];
  const shop = fixedViews.includes(target) || target.startsWith("catalog-") || routed.some(view=>view.id===target);
  for(const id of ["home","categories","maintenance-tips"])document.getElementById(id).hidden=shop;
