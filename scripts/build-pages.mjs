@@ -56,6 +56,9 @@ const common=[
   "share/protectors-500.html",
   "shopping-referral.js",
   "store-language.js",
+  "store-analytics.js",
+  "store-analytics.css",
+  "store-analytics-frame.html",
   "store-navigation.css",
   "store-navigation.js",
   "store-share.css",
@@ -113,6 +116,8 @@ for(const f of new Set(files)){
 for(const f of new Set(files)){const dest=path.join(target,f);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.copyFileSync(path.join(root,f),dest);}
 if(productionLike){
  fs.writeFileSync(path.join(target,'_headers'),"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Content-Security-Policy: object-src 'none'; base-uri 'self'; frame-ancestors 'none'\n"+(mode==='production-preview'?"  X-Robots-Tag: noindex, nofollow\n":"")+"/admin*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n/account*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n");
+ // Only the empty analytics transport may be framed, and only by this origin. Existing page protections remain unchanged.
+ if(mode==="production")fs.appendFileSync(path.join(target,"_headers"),"/store-analytics-frame*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' https://www.googletagmanager.com; connect-src https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; img-src https://*.google-analytics.com https://www.googletagmanager.com; frame-src https://www.googletagmanager.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\n  ! Referrer-Policy\n  Referrer-Policy: no-referrer\n  X-Robots-Tag: noindex, nofollow\n");
  // The merchant file is served by a read-only Supabase Edge Function, not a storefront fallback.
  if(mode==="production")fs.writeFileSync(path.join(target,"_redirects"),"/google-products.xml https://qpaygnrzcwtrcbumfhvi.supabase.co/functions/v1/google-products/feed.xml 302\n");
  // No Pages Functions: all payment/auth/fulfillment remains in Supabase.

@@ -33,6 +33,7 @@
 "Payment Security":"Seguridad de pagos",
 "Store information":"Información de la tienda",
 "Follow us on Facebook":"Síguenos en Facebook",
+"Optional Google Analytics uses cookies and technical information to measure visits, public product activity, cart actions and confirmed purchases. It is off unless you choose to allow it. We do not send names, email addresses, delivery addresses, payment credentials or account IDs to Analytics. You can withdraw consent using Analytics privacy choices in the footer.":"Google Analytics opcional usa cookies e información técnica para medir visitas, actividad de productos públicos, acciones del carrito y compras confirmadas. Está desactivado salvo que elijas permitirlo. No enviamos nombres, correos electrónicos, domicilios de entrega, credenciales de pago ni identificadores de cuentas a Analytics. Puedes retirar tu consentimiento en Preferencias de estadísticas al pie de página.",
 "Customer Support":"Atención al cliente",
 "No reviews yet":"Todavía no hay reseñas",
 "In stock":"Disponible",
