@@ -166,6 +166,15 @@ footer {
   text-align: center;
   color: #aebfd2;
 }
+.store-footer-facebook {
+  display:flex; align-items:center; justify-content:center; gap:9px;
+  width:fit-content; max-width:100%; min-height:44px; margin:0 auto 14px;
+  padding:6px 12px; border:1px solid #2b405a; border-radius:8px;
+  color:#83c8ff; text-decoration:none; font-weight:bold;
+}
+.store-footer-facebook:hover { border-color:var(--blue); text-decoration:underline; }
+.store-footer-facebook:focus-visible { outline:2px solid #83c8ff; outline-offset:3px; }
+.store-footer-facebook svg { flex:none; }
 
 .shop-link { color:#83c8ff; }
 .cart-price { font-size:1.65rem; font-weight:bold; color:#fff !important; }
@@ -554,9 +563,9 @@ footer {
 <p>Online orders can only be placed when checkout is available.</p>
 </section>
 <section id="payment-security" class="store-policy" data-policy-view hidden><h2>Payment Security</h2><p>Payments are handled by Stripe and shipping details are shared with shipping service providers and carriers as necessary to quote rates and deliver orders. This website does not directly collect full payment card details. Providers process information under their own applicable privacy terms.</p></section>
-<footer><div class="store-footer-links" aria-label="Store information"><a href="#contact">Contact Us</a><a href="#about">About Us</a><a href="#shipping">Shipping &amp; Delivery</a><a href="#returns">Returns &amp; Refunds</a><a href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="#payment-security">Payment Security</a><a href="#support">Customer Support</a></div><strong>COPE'S SUPPLY COMPANY</strong><p><span>Proudly Based in Tennessee, USA</span> · <span>&copy; 2026 Cope's Supply Company.</span></p></footer>
+<footer><div class="store-footer-links" aria-label="Store information"><a href="#contact">Contact Us</a><a href="#about">About Us</a><a href="#shipping">Shipping &amp; Delivery</a><a href="#returns">Returns &amp; Refunds</a><a href="#privacy">Privacy Policy</a><a href="#terms">Terms &amp; Conditions</a><a href="#payment-security">Payment Security</a><a href="#support">Customer Support</a></div><a class="store-footer-facebook" href="https://www.facebook.com/shopcopessupply/" target="_blank" rel="noopener noreferrer"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="12" fill="#1689eb"/><path fill="#fff" d="M13.5 24V14.5h3.2l.5-3.7h-3.7V8.4c0-1.1.3-1.8 1.9-1.8h2V3.3c-.35-.05-1.55-.15-2.9-.15-3 0-5 1.8-5 5.1v2.55H6.3v3.7h3.2V24z"/></svg><span>Follow us on Facebook</span></a><strong>COPE'S SUPPLY COMPANY</strong><p><span>Proudly Based in Tennessee, USA</span> · <span>&copy; 2026 Cope's Supply Company.</span></p></footer>
 
-<script src="store-language.js?v=launch-policy-1"></script>
+<script src="store-language.js?v=footer-facebook-1"></script>
 <script>
 (() => {
  const nav=document.getElementById("store-nav");

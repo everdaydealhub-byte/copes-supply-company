@@ -32,6 +32,7 @@
 "Terms & Conditions":"Términos y condiciones",
 "Payment Security":"Seguridad de pagos",
 "Store information":"Información de la tienda",
+"Follow us on Facebook":"Síguenos en Facebook",
 "Customer Support":"Atención al cliente",
 "No reviews yet":"Todavía no hay reseñas",
 "In stock":"Disponible",
