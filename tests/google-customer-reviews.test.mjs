@@ -31,6 +31,8 @@ test("delivery estimate uses Central time, weekdays, handling and selected rate"
  assert.equal(deliveryDate("2026-12-11T22:00:00Z",2),"2026-12-18");
  assert.equal(deliveryDate("2026-12-11T02:00:00Z",1),"2026-12-16");
  assert.equal(deliveryDate("2026-12-18T22:00:00Z",null),null);
+ assert.equal(deliveryDate("2026-12-24T22:00:00Z",2),"2027-01-04");
+ assert.equal(deliveryDate("2027-12-30T22:00:00Z",1),"2028-01-06");
  const data=reviewData(makeOrder(),makeQuote());
  assert.deepEqual(Object.keys(data).sort(),["delivery_country","email","estimated_delivery_date","merchant_id","order_id"]);
  assert.equal(data.merchant_id,5951008751);

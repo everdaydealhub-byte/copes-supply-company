@@ -3,13 +3,31 @@ const origin="https://shopcopessupply.com";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST,OPTIONS","Access-Control-Allow-Headers":"apikey,content-type","Cache-Control":"no-store","Content-Type":"application/json","Vary":"Origin"};
 const empty=(status=204)=>new Response(null,{status,headers});
 // Use the store's maximum published handling time (3 business days) plus the
-// slowest parcel's quoted transit estimate. Count weekdays conservatively.
+// slowest parcel's quoted transit estimate. Skip weekends and observed US
+// federal holidays conservatively (carrier-specific schedules may vary).
+function holidays(year){
+ const observed=(month,day)=>{
+  const d=new Date(Date.UTC(year,month,day));
+  if(d.getUTCDay()===6)d.setUTCDate(d.getUTCDate()-1);
+  if(d.getUTCDay()===0)d.setUTCDate(d.getUTCDate()+1);
+  return d.toISOString().slice(0,10);
+ };
+ const nth=(month,weekday,n)=>{
+  const d=new Date(Date.UTC(year,month,1));
+  d.setUTCDate(1+(weekday-d.getUTCDay()+7)%7+7*(n-1));
+  return d.toISOString().slice(0,10);
+ };
+ const last=new Date(Date.UTC(year,5,0));
+ last.setUTCDate(last.getUTCDate()-(last.getUTCDay()+6)%7);
+ return [observed(0,1),nth(0,1,3),nth(1,1,3),last.toISOString().slice(0,10),observed(5,19),observed(6,4),nth(8,1,1),nth(9,1,2),observed(10,11),nth(10,4,4),observed(11,25)];
+}
 export function deliveryDate(paidAt,days){
  if(typeof paidAt!=="string"||!Number.isFinite(Date.parse(paidAt))||!Number.isInteger(days)||days<1||days>60)return null;
  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(paidAt));
  const get=k=>Number(parts.find(p=>p.type===k).value);
  const date=new Date(Date.UTC(get("year"),get("month")-1,get("day")));
- for(let remaining=3+days;remaining>0;){date.setUTCDate(date.getUTCDate()+1);if(date.getUTCDay()!==0&&date.getUTCDay()!==6)remaining--;}
+ const closed=new Set([date.getUTCFullYear()-1,date.getUTCFullYear(),date.getUTCFullYear()+1].flatMap(holidays));
+ for(let remaining=3+days;remaining>0;){date.setUTCDate(date.getUTCDate()+1);if(date.getUTCDay()!==0&&date.getUTCDay()!==6&&!closed.has(date.toISOString().slice(0,10)))remaining--;}
  return date.toISOString().slice(0,10);
 }
 export function reviewData(order,quote){
