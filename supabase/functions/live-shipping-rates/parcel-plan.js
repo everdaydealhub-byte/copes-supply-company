@@ -78,7 +78,7 @@ export function combineParcelRates(rateLists, test, maxCents=1000000) {
             if(!Number.isSafeInteger(cents)||cents<1||cents>maxCents) continue;
             const key=r.provider+"|"+r.servicelevel.token;
             if(!best.has(key)||best.get(key).cents>cents)
-                best.set(key,{carrier:r.provider,service:r.servicelevel.name,cents,id:r.object_id});
+                best.set(key,{carrier:r.provider,service:r.servicelevel.name,cents,id:r.object_id,estimated_days:r.estimated_days});
         }
         return best;
     });
@@ -89,7 +89,8 @@ export function combineParcelRates(rateLists, test, maxCents=1000000) {
         const cents=parts.reduce((sum,part)=>sum+part.cents,0);
         if(cents>maxCents)return [];
         return [{carrier:first.carrier,service:first.service,cents,rate_id:crypto.randomUUID(),
-            parcel_rates:parts.map(part=>({id:part.id,cents:part.cents}))}];
+            parcel_rates:parts.map(part=>({id:part.id,cents:part.cents})),
+            ...(parts.every(p=>Number.isInteger(p.estimated_days)&&p.estimated_days>0&&p.estimated_days<=60)?{estimated_days:Math.max(...parts.map(p=>p.estimated_days))}:{})}];
     }).sort((a,b)=>a.cents-b.cents);
 }
 

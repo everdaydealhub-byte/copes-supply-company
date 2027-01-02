@@ -1,6 +1,8 @@
 (() => {
     "use strict";
     const messages={
+"After a confirmed order, Google Customer Reviews may receive your order number, email, delivery country and estimated delivery date to offer an optional shopping-experience survey. Google will send a survey invitation only if you opt in.":"Después de confirmar el pedido, Google Customer Reviews puede recibir el número de pedido, correo electrónico, país de entrega y fecha estimada de entrega para ofrecer una encuesta opcional sobre tu experiencia de compra. Google solo enviará una invitación a la encuesta si aceptas participar.",
+"Google Privacy Policy":"Política de privacidad de Google",
 "Available products":"Productos disponibles",
 "Browse products by category.":"Explora los productos por categoría.",
 "My Account":"Mi cuenta",
