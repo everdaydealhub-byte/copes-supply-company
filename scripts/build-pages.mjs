@@ -57,6 +57,7 @@ const common=[
   "shopping-referral.js",
   "store-language.js",
   "store-analytics.js",
+  "store-google-reviews.js",
   "store-analytics.css",
   "store-analytics-frame.html",
   "store-navigation.css",

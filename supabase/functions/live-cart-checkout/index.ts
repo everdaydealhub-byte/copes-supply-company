@@ -1,3 +1,4 @@
+import {issueReviewProof} from "../_shared/google-reviews-proof.js";
 import {buildQuotedCustomer,buildLockedSession,sameQuoteAddress} from "./locked-checkout.js";
 const origin="https://shopcopessupply.com";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
@@ -75,6 +76,9 @@ if(typeof visit==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.tes
   body:JSON.stringify({order_id:id,visit_id:visit}),signal:AbortSignal.timeout(750)}); }
  catch { /* Analytics must never interrupt checkout. */ }
 }
-return out({url:session.url});
+// Optional review capability; failures must never prevent an already-created checkout.
+let review_proof=null;
+try{review_proof=await issueReviewProof(id,Deno.env.get("GOOGLE_REVIEWS_RECEIPT_SECRET"));}catch{}
+return out({url:session.url,...(review_proof?{review_proof}:{})});
 }catch{console.error("Live checkout failed; unresolved stock holds require reconciliation");return out({error:"Checkout unavailable."},503);}
 });
